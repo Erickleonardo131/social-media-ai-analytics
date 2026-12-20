@@ -24,6 +24,14 @@ flowchart LR
     Dataset --> Agent[agent.py — Agente de Análisis IA]
     VideoAI --> Agent
     Agent --> Dashboard[dashboard.py — Streamlit UI]
+```
+
+
+
+
+
+
+
 ### Componentes Principales
 * **`scraper.py`:** Módulo encargado de la recolección automatizada de métricas de rendimiento (vistas, interacciones, engagement y metadatos) desde TikTok e Instagram, consolidando los resultados en `datos/videos_latest.csv`.
 * **`analizar_video.py`:** Procesamiento individual de publicaciones para extraer señales de contenido, patrones de formato y factores asociados al alcance.
