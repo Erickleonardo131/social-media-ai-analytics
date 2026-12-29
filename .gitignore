@@ -25,6 +25,11 @@ output/
 datos/*.txt
 !datos/videos_latest.csv
 
+datos/video_analysis_cache.json
+*.mp4
+
+
+
 # Assistant / local workspace noise
 .claude/
 

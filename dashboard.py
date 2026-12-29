@@ -1,5 +1,5 @@
 ﻿"""
-dashboard.py - Piolet Market Intelligence dashboard.
+dashboard.py - Social Media AI Analytics dashboard.
 Usage: streamlit run dashboard.py
 """
 
@@ -17,10 +17,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-APP_TITLE = "Piolet Market Intelligence"
+APP_TITLE = "Social Media AI Analytics"
 APP_ICON = Path(r"C:\Users\erick\AppData\Local\Temp\codex-clipboard-b3614cf3-e1c0-4542-9c9b-8c6ae9fb66bb.png")
-TEST_USER = os.getenv("PIOLET_TEST_USER", "piolet")
-TEST_PASSWORD = os.getenv("PIOLET_TEST_PASSWORD", "piolet123")
+TEST_USER = os.getenv("ANALYTICS_TEST_USER", "admin")
+TEST_PASSWORD = os.getenv("ANALYTICS_TEST_PASSWORD", "analytics123")
 APIFY_MONTHLY_BUDGET = 5.0
 DATA_PATH = Path("datos/videos_latest.csv")
 
@@ -53,17 +53,17 @@ st.markdown(
         display: none !important;
     }
 
-    html[data-piolet-sidebar="hidden"] section[data-testid="stSidebar"] {
+    html[data-analytics-sidebar="hidden"] section[data-testid="stSidebar"] {
         display: none !important;
     }
 
-    html[data-piolet-sidebar="hidden"] [data-testid="stAppViewContainer"] > .main {
+    html[data-analytics-sidebar="hidden"] [data-testid="stAppViewContainer"] > .main {
         margin-left: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
     }
 
-    html[data-piolet-sidebar="visible"] section[data-testid="stSidebar"] {
+    html[data-analytics-sidebar="visible"] section[data-testid="stSidebar"] {
         display: block !important;
         visibility: visible !important;
         opacity: 1 !important;
@@ -106,11 +106,11 @@ st.markdown(
     }
 
     @media (max-width: 900px) {
-        html[data-piolet-sidebar="hidden"] section[data-testid="stSidebar"] {
+        html[data-analytics-sidebar="hidden"] section[data-testid="stSidebar"] {
             display: none !important;
         }
 
-        html[data-piolet-sidebar="hidden"] [data-testid="stAppViewContainer"] > .main {
+        html[data-analytics-sidebar="hidden"] [data-testid="stAppViewContainer"] > .main {
             margin-left: 0 !important;
             width: 100% !important;
             max-width: 100% !important;
@@ -141,21 +141,21 @@ st.markdown(
         }
     }
 
-    .piolet-brand {
+    .analytics-brand {
         display: flex;
         align-items: center;
         gap: 0.75rem;
         margin-bottom: 0.25rem;
     }
 
-    .piolet-brand img {
+    .analytics-brand img {
         width: 52px;
         height: 52px;
         object-fit: contain;
         border-radius: 14px;
     }
 
-    .piolet-brand .title {
+    .analytics-brand .title {
         font-size: 1.05rem;
         font-weight: 700;
         letter-spacing: -0.03em;
@@ -163,7 +163,7 @@ st.markdown(
         margin: 0;
     }
 
-    .piolet-brand .subtitle {
+    .analytics-brand .subtitle {
         font-size: 0.72rem;
         opacity: 0.72;
         margin-top: 0.12rem;
@@ -280,6 +280,19 @@ st.markdown(
         min-height: 48px;
         width: auto !important;
         box-shadow: 0 12px 28px rgba(0, 0, 0, 0.12);
+        border-radius: 999px !important;
+    }
+
+    .st-key-descargar_diagnostico_pdf [data-testid="stDownloadButton"] > button,
+    .st-key-descargar_diagnostico_pdf [data-testid="stDownloadButton"] a {
+        position: static !important;
+        right: auto !important;
+        bottom: auto !important;
+        z-index: auto !important;
+        min-width: auto !important;
+        min-height: 38px !important;
+        width: auto !important;
+        box-shadow: none !important;
         border-radius: 999px !important;
     }
 
@@ -525,8 +538,8 @@ def render_login() -> None:
     c1, c2, c3 = st.columns([1, 1.1, 1], vertical_alignment="center")
     with c2:
         st.markdown(
-            "<div class='login-title'>Piolet<br>Market Intelligence</div>"
-            "<div class='login-subtitle'>Acceso interno al dashboard. Ingresa con tus credenciales de prueba para continuar.</div>",
+            "<div class='login-title'>Social Media<br>AI Analytics</div>"
+            "<div class='login-subtitle'>Acceso al dashboard de análisis de contenido. Ingresa con tus credenciales para continuar.</div>",
             unsafe_allow_html=True,
         )
 
@@ -584,6 +597,8 @@ def render_controls_panel(df: pd.DataFrame, apify_spent: float | None) -> tuple[
         if st.button("Cerrar sesion", type="secondary", use_container_width=True):
             st.session_state.logged_in = False
             st.session_state.historial = []
+            st.session_state.chat_ultima_respuesta = ""
+            st.session_state.chat_ultimo_con_url = False
             st.session_state.reporte_texto = ""
             st.session_state.reporte_pdf = None
             st.rerun()
@@ -601,7 +616,7 @@ def render_controls_panel(df: pd.DataFrame, apify_spent: float | None) -> tuple[
 def render_sidebar(df: pd.DataFrame, apify_spent: float | None) -> tuple[list[str], int]:
     with st.sidebar:
         st.markdown(
-            "<div style='font-size:1.05rem;font-weight:700;line-height:1.05;letter-spacing:-0.03em;margin-bottom:0.4rem;'>Piolet Market Intelligence</div>",
+            "<div style='font-size:1.05rem;font-weight:700;line-height:1.05;letter-spacing:-0.03em;margin-bottom:0.4rem;'>Social Media AI Analytics</div>",
             unsafe_allow_html=True,
         )
         return render_controls_panel(df, apify_spent)
@@ -610,7 +625,7 @@ def render_sidebar(df: pd.DataFrame, apify_spent: float | None) -> tuple[list[st
 def render_mobile_controls(df: pd.DataFrame, apify_spent: float | None) -> tuple[list[str], int]:
     with st.expander("Filtros y resumen", expanded=False):
         st.markdown(
-            "<div style='font-size:1.02rem;font-weight:700;line-height:1.05;letter-spacing:-0.03em;margin-bottom:0.4rem;'>Piolet Market Intelligence</div>",
+            "<div style='font-size:1.02rem;font-weight:700;line-height:1.05;letter-spacing:-0.03em;margin-bottom:0.4rem;'>Social Media AI Analytics</div>",
             unsafe_allow_html=True,
         )
         return render_controls_panel(df, apify_spent)
@@ -737,6 +752,10 @@ def render_agent(context_data: str, df_filtrado: pd.DataFrame) -> None:
     st.divider()
     if "historial" not in st.session_state:
         st.session_state.historial = []
+    if "chat_ultima_respuesta" not in st.session_state:
+        st.session_state.chat_ultima_respuesta = ""
+    if "chat_ultimo_con_url" not in st.session_state:
+        st.session_state.chat_ultimo_con_url = False
     if "reporte_texto" not in st.session_state:
         st.session_state.reporte_texto = ""
     if "reporte_pdf" not in st.session_state:
@@ -746,8 +765,9 @@ def render_agent(context_data: str, df_filtrado: pd.DataFrame) -> None:
         rol = "user" if msg["role"] == "user" else "assistant"
         with st.chat_message(rol):
             texto = msg["content"]
-            if "[DATOS]" in texto:
-                texto = texto.split("[DATOS]")[0].strip()
+            for marker in ("[DATOS]", "[ANALISIS_VIDEO]"):
+                if marker in texto:
+                    texto = texto.split(marker)[0].strip()
             st.write(texto)
 
     with st.form("agente_form", clear_on_submit=True):
@@ -755,51 +775,141 @@ def render_agent(context_data: str, df_filtrado: pd.DataFrame) -> None:
         with c1:
             pregunta = st.text_input(
                 "Pregunta al agente",
-                placeholder="Pregunta al agente... ej: Que videos funcionan mejor en TikTok?",
+                placeholder="Pregunta al agente o pega una URL de TikTok, Instagram o YouTube Shorts...",
                 label_visibility="collapsed",
             )
         with c2:
             enviar = st.form_submit_button("↑", use_container_width=True, type="secondary")
 
     if enviar and pregunta.strip():
-        intencion = clasificar_intencion(pregunta, st.session_state.historial)
+        from analizar_video import analizar_video_individual
+
+        url_video = agent_mod.extraer_url_video(pregunta)
         with st.chat_message("user"):
             st.write(pregunta)
-        with st.chat_message("assistant"):
-            respuesta = st.write_stream(
-                stream_respuesta(
-                    st.session_state.historial,
-                    pregunta,
-                    context_data,
+
+        if url_video:
+            with st.chat_message("assistant"):
+                with st.status("Descargando y analizando video...", expanded=True) as status:
+                    st.caption(f"URL detectada: {url_video}")
+                    analisis_url = analizar_video_individual(url_video, contexto_usuario=pregunta)
+                    if analisis_url.get("error_descarga"):
+                        status.update(label="No se pudo descargar el video", state="error")
+                    elif analisis_url.get("error_analisis"):
+                        status.update(label="Error al analizar el video", state="error")
+                    else:
+                        etiqueta_ok = (
+                            "Video recuperado de caché"
+                            if analisis_url.get("from_cache")
+                            else "Video analizado correctamente"
+                        )
+                        status.update(label=etiqueta_ok, state="complete", expanded=False)
+
+                respuesta = st.write_stream(
+                    stream_respuesta(
+                        st.session_state.historial,
+                        pregunta,
+                        context_data,
+                        video_analysis=analisis_url,
+                    )
                 )
+
+            st.session_state.historial.append({"role": "user", "content": pregunta})
+            st.session_state.historial.append({"role": "assistant", "content": respuesta})
+            st.session_state.chat_ultima_respuesta = str(respuesta or "")
+            st.session_state.chat_ultimo_con_url = True
+        else:
+            intencion = clasificar_intencion(pregunta, st.session_state.historial)
+            with st.chat_message("assistant"):
+                respuesta = st.write_stream(
+                    stream_respuesta(
+                        st.session_state.historial,
+                        pregunta,
+                        context_data,
+                        intencion=intencion,
+                    )
+                )
+
+            data_intents = {"ranking", "comparison", "recommendations", "analysis_individual", "analysis"}
+            user_msg = (
+                f"{pregunta}\n\n[DATOS]\n{context_data}"
+                if intencion in data_intents else pregunta
             )
+            st.session_state.historial.append({"role": "user", "content": user_msg})
+            st.session_state.historial.append({"role": "assistant", "content": respuesta})
+            st.session_state.chat_ultima_respuesta = str(respuesta or "")
+            st.session_state.chat_ultimo_con_url = False
 
-        data_intents = {"ranking", "comparison", "recommendations", "analysis_individual", "analysis"}
-        user_msg = (
-            f"{pregunta}\n\n[DATOS]\n{context_data}"
-            if intencion in data_intents else pregunta
-        )
-        st.session_state.historial.append({"role": "user", "content": user_msg})
-        st.session_state.historial.append({"role": "assistant", "content": respuesta})
-
-    if st.session_state.historial and st.button("Limpiar chat", type="secondary"):
-        st.session_state.historial = []
-        st.rerun()
+    if st.session_state.chat_ultima_respuesta or st.session_state.historial:
+        col_pdf_chat, col_clear_chat, _ = st.columns([1.4, 1.0, 3.6])
+        with col_pdf_chat:
+            if st.session_state.chat_ultima_respuesta:
+                subtitulo_chat = (
+                    "Diagnóstico de Video Individual"
+                    if st.session_state.chat_ultimo_con_url
+                    else "Análisis Conversacional del Agente"
+                )
+                chat_pdf_bytes = build_report_pdf(
+                    st.session_state.chat_ultima_respuesta,
+                    subtitulo=subtitulo_chat,
+                )
+                st.download_button(
+                    "Descargar diagnóstico PDF",
+                    data=chat_pdf_bytes,
+                    file_name="diagnostico_video.pdf",
+                    mime="application/pdf",
+                    key="descargar_diagnostico_pdf",
+                )
+        with col_clear_chat:
+            if st.session_state.historial and st.button("Limpiar chat", type="secondary"):
+                st.session_state.historial = []
+                st.session_state.chat_ultima_respuesta = ""
+                st.session_state.chat_ultimo_con_url = False
+                st.rerun()
 
     st.write("")
-    if st.button("Generar reporte", type="primary", use_container_width=True):
-        with st.spinner("El agente esta analizando..."):
-            reporte = analisis_automatico(df_filtrado)
-            pdf_bytes = build_report_pdf(reporte, output_path="output/pdf/reporte_automatico.pdf")
-        st.session_state.reporte_texto = reporte
-        st.session_state.reporte_pdf = pdf_bytes
-        st.rerun()
+    if st.button("Generar reporte del dataset", type="primary", use_container_width=True):
+        with st.status("Iniciando generación de reporte...", expanded=True) as status:
+            phase_placeholder = st.empty()
+            video_placeholder = st.empty()
+
+            def _on_phase(phase: str, message: str) -> None:
+                if phase == "analizando_videos":
+                    status.update(label="Analizando videos (Agente 1)...", state="running")
+                elif phase == "redactando_reporte":
+                    status.update(label="Redactando reporte (Agente 2)...", state="running")
+                    video_placeholder.empty()
+                phase_placeholder.write(message)
+
+            def _on_video_progress(current: int, total: int, detail: str) -> None:
+                video_placeholder.caption(f"Progreso Agente 1: {detail}")
+
+            try:
+                reporte = analisis_automatico(
+                    df_filtrado,
+                    on_phase=_on_phase,
+                    on_video_progress=_on_video_progress,
+                )
+                status.update(label="Generando PDF del reporte...", state="running")
+                phase_placeholder.write("Construyendo archivo PDF descargable...")
+                pdf_bytes = build_report_pdf(reporte, output_path="output/pdf/reporte_automatico.pdf")
+                status.update(label="Reporte generado correctamente", state="complete", expanded=False)
+            except Exception as exc:
+                status.update(label="Error al generar el reporte", state="error")
+                st.error(f"No se pudo generar el reporte: {exc}")
+                reporte = ""
+                pdf_bytes = None
+
+        if reporte and pdf_bytes:
+            st.session_state.reporte_texto = reporte
+            st.session_state.reporte_pdf = pdf_bytes
+            st.rerun()
 
     if st.session_state.reporte_pdf:
         st.download_button(
             "Descargar reporte PDF",
             st.session_state.reporte_pdf,
-            file_name="reporte_piolet.pdf",
+            file_name="reporte_analytics.pdf",
             mime="application/pdf",
             use_container_width=True,
         )
@@ -835,14 +945,14 @@ def main() -> None:
           try {
             const doc = window.parent.document;
             const root = doc.documentElement;
-            const storageKey = "piolet-sidebar-visible";
+            const storageKey = "analytics-sidebar-visible";
             const isMobile = window.matchMedia("(max-width: 900px)").matches || "ontouchstart" in window;
             const readVisible = () => {
               const value = window.parent.localStorage.getItem(storageKey);
               return value === null ? true : value === "true";
             };
             const writeVisible = (visible) => {
-              root.setAttribute("data-piolet-sidebar", visible ? "visible" : "hidden");
+              root.setAttribute("data-analytics-sidebar", visible ? "visible" : "hidden");
               window.parent.localStorage.setItem(storageKey, visible ? "true" : "false");
             };
 
@@ -854,8 +964,8 @@ def main() -> None:
               writeVisible(true);
             }
 
-            if (isMobile && !window.__pioletSidebarSwipeInstalled) {
-              window.__pioletSidebarSwipeInstalled = true;
+            if (isMobile && !window.__analyticsSidebarSwipeInstalled) {
+              window.__analyticsSidebarSwipeInstalled = true;
               let touchStartX = 0;
               let touchStartY = 0;
               let touchStartTime = 0;

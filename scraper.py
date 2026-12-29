@@ -23,7 +23,6 @@ TIKTOK_ACCOUNTS    = [
     "icebarrel",
     "thepodcompany",
     "icebathclub",
-    "piolet91",
     "subceromx",
     "polarrecovery",
     "ice.bath.recovery.tijuan",
@@ -37,7 +36,6 @@ INSTAGRAM_ACCOUNTS = [
     "https://www.instagram.com/mentefria.therapy/",
     "https://www.instagram.com/morozkoforge/",
     "https://www.instagram.com/icebarrel/",
-    "https://www.instagram.com/piolet91/",
     "https://www.instagram.com/thecoldplungestore/",
     "https://www.instagram.com/thecoldpod/",
     

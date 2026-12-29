@@ -18,6 +18,7 @@ from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
+from reportlab.pdfbase import pdfmetrics
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
 
 load_dotenv()
@@ -48,24 +49,24 @@ def _get_openrouter_api_key() -> str:
 OPENROUTER_API_KEY = _get_openrouter_api_key()
 DATA_PATH = "datos/videos_latest.csv"
 
-MODELOS_GRATUITOS = {
-    "gemma4-31b":     "google/gemma-4-31b-it:free",
-    "llama70b":       "meta-llama/llama-3.3-70b-instruct:free",
-    "nemotron120b":   "nvidia/nemotron-3-super-120b-a12b:free",
-    "nemotron-nano":  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+MODELOS_ACTIVOS = {
+    "gemini-3.8-flash": "google/gemini-3.8-flash",
+    "claude-sonnet":    "anthropic/claude-sonnet-5.6",
 }
-MODELO_CONVERSACION = MODELOS_GRATUITOS["gemma4-31b"]
-MODELO_INSIGHTS = MODELOS_GRATUITOS["gemma4-31b"]
-MODELO_ANALISIS = MODELOS_GRATUITOS["nemotron120b"]
-MODELO_CONCLUSION = MODELOS_GRATUITOS["gemma4-31b"]
-MODELO_REPORTE = MODELO_CONCLUSION
+MODELOS_GRATUITOS = {
+    "gemini-flash":  "google/gemini-3.8-flash",
+    "nemotron-nano": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+}
+MODELO_CONVERSACION = "google/gemini-3.8-flash"
+MODELO_INSIGHTS = "google/gemini-3.8-flash"
+MODELO_ANALISIS = "google/gemini-3.8-flash"
+MODELO_CONCLUSION = "google/gemini-3.8-flash"
+MODELO_REPORTE = "anthropic/claude-sonnet-5.6"
 
 SYSTEM_PROMPT = """
-Eres un agente experto en marketing de contenido para marcas de wellness y recuperación atlética en México y LATAM.
-Tu cliente es PIOLET, una marca mexicana que vende tinas de hielo (cold plunge / ice baths) de alta calidad.
-
+Eres un agente experto en marketing de contenido y analítica de redes sociales para Social Media AI Analytics.
 Tu trabajo es analizar datos de redes sociales de la competencia y dar recomendaciones claras,
-concretas y accionables para que Piolet mejore su estrategia de contenido en TikTok e Instagram.
+concretas y accionables para mejorar la estrategia de contenido en TikTok e Instagram.
 
 Cuando analices datos:
 1. Identifica patrones en los videos más virales (viral_score > 2)
@@ -87,15 +88,15 @@ Responde siempre en español. Sé directo y específico, no genérico.
 
 
 PLATFORM_OVERVIEW = """
-Sobre Piolet Market Intelligence:
-- Es un dashboard interno para analizar videos de competencia en TikTok e Instagram.
+Sobre Social Media AI Analytics:
+- Es un dashboard interactivo para analizar videos de competencia en TikTok e Instagram.
 - Muestra ranking de videos, performance por cuenta, filtros por plataforma y views mínimas.
 - Permite charlar con el agente para resolver dudas.
 - Permite generar y descargar un reporte PDF.
 """.strip()
 
 SYSTEM_PROMPT_CONVERSACION = f"""
-Eres un asistente conversacional útil, natural y breve para Piolet Market Intelligence.
+Eres un asistente conversacional útil, natural y breve para Social Media AI Analytics.
 Responde saludos, agradecimientos y preguntas generales con tono humano y claro.
 Si preguntan qué hace la plataforma, explica esto de forma simple:
 {PLATFORM_OVERVIEW}
@@ -106,7 +107,7 @@ Responde siempre en español.
 """.strip()
 
 SYSTEM_PROMPT_ANALISIS = """
-Eres un analista experto en marketing de contenido para PIOLET, una marca mexicana de cold plunge / ice baths.
+Eres un analista experto en marketing de contenido para Social Media AI Analytics.
 Tu trabajo es analizar datos de redes sociales de la competencia y dar recomendaciones claras, concretas y accionables.
 
 Reglas:
@@ -126,7 +127,7 @@ Reglas:
   - Likes
   - Comentarios
   - Shares
-  APLICACIÓN PARA PIOLET:
+  APLICACIÓN PARA LA MARCA:
   - Acción concreta
 - Máximo 120 palabras.
 - Si el usuario solo saluda o conversa, no hagas análisis.
@@ -154,7 +155,7 @@ def get_client() -> OpenAI:
         http_client=httpx.Client(trust_env=False),
         default_headers={
             "HTTP-Referer": "https://pixelen.dev",
-            "X-Title":      "Piolet Market Intel",
+            "X-Title":      "Social Media AI Analytics",
         },
     )
 
@@ -211,8 +212,8 @@ def clasificar_intencion(pregunta: str, historial: list[dict] | None = None) -> 
     bye = ("adios", "hasta luego", "nos vemos", "bye", "chao", "cuidate")
     platform_phrases = (
         "que hace la plataforma", "para que sirve", "como funciona",
-        "que puedo hacer", "que hace piolet", "que hace este dashboard",
-        "explicame la plataforma", "que es piolet", "dashboard",
+        "que puedo hacer", "que hace social media ai analytics", "que hace este dashboard",
+        "explicame la plataforma", "que es social media ai analytics", "dashboard",
         "reporte pdf", "descargar pdf", "filtros", "videos analizados",
         "cuentas analizadas",
     )
@@ -336,11 +337,7 @@ def _model_for_intent(intencion: str) -> str:
 
 
 def _max_tokens_for_intent(intencion: str) -> int:
-    if intencion == INTENCION_ANALISIS_INDIVIDUAL:
-        return 1200
-    if intencion in {INTENCION_RANKING, INTENCION_COMPARACION, INTENCION_RECOMENDACIONES}:
-        return 900
-    return 800
+    return 3000
 
 
 def _extraer_contenido(choice) -> str:
@@ -401,7 +398,7 @@ def _extract_report_sections(report_text: str) -> dict[str, list[str]]:
         if "TOP 5 VIDEOS" in upper:
             current_section = "top5"
             continue
-        if "OPORTUNIDADES PARA PIOLET" in upper:
+        if "OPORTUNIDADES PARA LA MARCA" in upper:
             current_section = "oportunidades"
             continue
         if "CONCLUSION EJECUTIVA" in upper:
@@ -568,7 +565,7 @@ def _analisis_resultados_video(row: pd.Series) -> str:
         f"- Likes: {likes}\n"
         f"- Comentarios: {comments}\n"
         f"- Shares: {shares}\n"
-        "APLICACION PARA PIOLET:\n"
+        "APLICACION PARA LA MARCA:\n"
         "- Accion concreta\n"
         "Maximo 120 palabras.\n\n"
         f"{contexto}"
@@ -600,7 +597,7 @@ def _analisis_resultados_video(row: pd.Series) -> str:
             f"- Likes: {likes}\n"
             f"- Comentarios: {comments}\n"
             f"- Shares: {shares}\n"
-            "APLICACION PARA PIOLET:\n"
+            "APLICACION PARA LA MARCA:\n"
             "- Replicar el angulo con un beneficio claro y una accion concreta."
         )
 
@@ -633,7 +630,175 @@ def _detalle_video_nemotron_v2(row: pd.Series) -> str:
     return _analisis_resultados_video(row)
 
 
-def build_report_pdf(report_text: str, output_path: str | None = None) -> bytes:
+def _format_inline_pdf(text: str) -> str:
+    normalized = _normalize_for_pdf(text)
+    links: list[tuple[str, str]] = []
+
+    def _stash_link(match: re.Match) -> str:
+        idx = len(links)
+        links.append((match.group(1), match.group(2)))
+        return f"@@LINK_{idx}@@"
+
+    staged = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", _stash_link, normalized)
+    escaped = html.escape(staged)
+    escaped = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
+    escaped = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<i>\1</i>", escaped)
+    escaped = re.sub(r"`([^`]+)`", r"<b>\1</b>", escaped)
+
+    for idx, (label, url) in enumerate(links):
+        safe_url = html.escape(url, quote=True)
+        safe_label = html.escape(label)
+        escaped = escaped.replace(
+            f"@@LINK_{idx}@@",
+            f'<a href="{safe_url}" color="#2563eb">{safe_label}</a>',
+        )
+    return escaped
+
+
+def _is_markdown_table_separator(line: str) -> bool:
+    stripped = line.strip()
+    if "|" not in stripped or "-" not in stripped:
+        return False
+    return bool(re.fullmatch(r"\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?", stripped))
+
+
+def _is_markdown_table_row(line: str) -> bool:
+    stripped = line.strip()
+    if "|" not in stripped:
+        return False
+    if _is_markdown_table_separator(stripped):
+        return True
+    cells = [c.strip() for c in stripped.strip("|").split("|")]
+    return len(cells) >= 2
+
+
+def _split_markdown_table_row(line: str) -> list[str]:
+    stripped = line.strip().strip("|")
+    return [cell.strip() for cell in stripped.split("|")]
+
+
+def _build_pdf_table(table_lines: list[str], styles, available_width: float = 6.55 * inch) -> Table | None:
+    parsed_rows: list[list[str]] = []
+    for raw_line in table_lines:
+        if _is_markdown_table_separator(raw_line):
+            continue
+        cells = _split_markdown_table_row(raw_line)
+        if any(c for c in cells):
+            parsed_rows.append(cells)
+
+    if not parsed_rows:
+        return None
+
+    num_cols = max(len(r) for r in parsed_rows)
+    if num_cols == 0:
+        return None
+
+    normalized_rows = [
+        (r + [""] * (num_cols - len(r)))[:num_cols]
+        for r in parsed_rows
+    ]
+
+    header_font_size = styles["TableHeader"].fontSize
+    horiz_pad = 4
+    pad_allowance = (horiz_pad * 2) + 4
+
+    min_widths = []
+    extra_weights = []
+    for col_idx in range(num_cols):
+        header_plain = re.sub(r"[*`]", "", _normalize_for_pdf(normalized_rows[0][col_idx])).strip()
+        words = header_plain.split() or [header_plain]
+        longest_word_w = max(pdfmetrics.stringWidth(w, "Helvetica-Bold", header_font_size) for w in words)
+        full_header_w = pdfmetrics.stringWidth(header_plain, "Helvetica-Bold", header_font_size)
+        target_header_w = full_header_w if len(header_plain) <= 18 else longest_word_w
+        min_widths.append(target_header_w + pad_allowance)
+
+        body_lengths = [len(row[col_idx]) for row in normalized_rows[1:]] or [len(header_plain)]
+        avg_body = sum(body_lengths) / max(len(body_lengths), 1)
+        extra_weights.append(max(4.0, min(48.0, avg_body)))
+
+    total_min = sum(min_widths)
+    if total_min >= available_width:
+        scale = available_width / total_min
+        col_widths = [w * scale for w in min_widths]
+    else:
+        remaining = available_width - total_min
+        total_extra = sum(extra_weights) or 1.0
+        col_widths = [
+            min_widths[i] + remaining * (extra_weights[i] / total_extra)
+            for i in range(num_cols)
+        ]
+
+    flow_rows = []
+    for row_idx, row in enumerate(normalized_rows):
+        cell_style = styles["TableHeader"] if row_idx == 0 else styles["TableCell"]
+        flow_rows.append([Paragraph(_format_inline_pdf(cell), cell_style) for cell in row])
+
+    tbl = Table(flow_rows, colWidths=col_widths, repeatRows=1)
+    tbl_style = [
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f2937")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#d1d5db")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), horiz_pad),
+        ("RIGHTPADDING", (0, 0), (-1, -1), horiz_pad),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]
+    for row_idx in range(1, len(flow_rows)):
+        bg = "#ffffff" if row_idx % 2 == 1 else "#f9fafb"
+        tbl_style.append(("BACKGROUND", (0, row_idx), (-1, row_idx), colors.HexColor(bg)))
+
+    tbl.setStyle(TableStyle(tbl_style))
+    return tbl
+
+
+def _parse_generic_report_sections(report_text: str) -> list[tuple[str, list[str]]]:
+    sections: list[tuple[str, list[str]]] = []
+    current_title = "RESUMEN DEL REPORTE"
+    current_lines: list[str] = []
+
+    for raw_line in report_text.splitlines():
+        line = _normalize_for_pdf(raw_line.strip())
+        if not line or line.startswith("```"):
+            continue
+        if re.fullmatch(r"[-_=*]{3,}", line):
+            continue
+
+        md_heading = re.match(r"^#{1,2}\s+(.+)$", line)
+        if md_heading:
+            if current_lines:
+                sections.append((current_title, current_lines))
+            current_title = md_heading.group(1).strip().strip("*").rstrip(":")
+            current_lines = []
+            continue
+
+        clean_heading = line.strip("*").rstrip(":").strip()
+        if (
+            len(clean_heading) >= 4
+            and len(clean_heading) <= 80
+            and not line.startswith(("-", "*", "|", "#"))
+            and "|" not in line
+            and re.fullmatch(r"[A-Z0-9 ÁÉÍÓÚÜÑ/\-\.\(\):]+", clean_heading)
+            and any(ch.isalpha() for ch in clean_heading)
+        ):
+            if current_lines:
+                sections.append((current_title, current_lines))
+            current_title = clean_heading
+            current_lines = []
+            continue
+
+        current_lines.append(line)
+
+    if current_lines:
+        sections.append((current_title, current_lines))
+    return sections
+
+
+def build_report_pdf(
+    report_text: str,
+    output_path: str | None = None,
+    subtitulo: str = "Reporte estratégico multimodal de análisis de videos",
+) -> bytes:
     """Convierte el reporte en PDF y retorna los bytes listos para descarga."""
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -643,8 +808,8 @@ def build_report_pdf(report_text: str, output_path: str | None = None) -> bytes:
         leftMargin=0.7 * inch,
         topMargin=0.7 * inch,
         bottomMargin=0.7 * inch,
-        title="Piolet - Reporte automatico",
-        author="Piolet Market Intelligence",
+        title="Social Media AI Analytics - Reporte Estrategico",
+        author="Social Media AI Analytics",
     )
 
     styles = getSampleStyleSheet()
@@ -677,6 +842,16 @@ def build_report_pdf(report_text: str, output_path: str | None = None) -> bytes:
         textColor=colors.HexColor("#111827"),
     ))
     styles.add(ParagraphStyle(
+        name="SubHeading",
+        parent=styles["Heading3"],
+        fontName="Helvetica-Bold",
+        fontSize=10.5,
+        leading=13,
+        spaceBefore=6,
+        spaceAfter=3,
+        textColor=colors.HexColor("#1f2937"),
+    ))
+    styles.add(ParagraphStyle(
         name="Body",
         parent=styles["BodyText"],
         fontName="Helvetica",
@@ -695,6 +870,22 @@ def build_report_pdf(report_text: str, output_path: str | None = None) -> bytes:
         leftIndent=16,
         firstLineIndent=0,
         spaceAfter=2,
+        textColor=colors.HexColor("#1f2937"),
+    ))
+    styles.add(ParagraphStyle(
+        name="TableHeader",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=7.5,
+        leading=9.5,
+        textColor=colors.white,
+    ))
+    styles.add(ParagraphStyle(
+        name="TableCell",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=7.5,
+        leading=10,
         textColor=colors.HexColor("#1f2937"),
     ))
     styles.add(ParagraphStyle(
@@ -734,65 +925,81 @@ def build_report_pdf(report_text: str, output_path: str | None = None) -> bytes:
         canvas.restoreState()
 
     story = [
-        Paragraph("Piolet Market Intelligence", styles["ReportTitle"]),
-        Paragraph("Reporte automatico del analisis de videos", styles["ReportMeta"]),
+        Paragraph("Social Media AI Analytics", styles["ReportTitle"]),
+        Paragraph(_format_inline_pdf(subtitulo), styles["ReportMeta"]),
         Spacer(1, 0.12 * inch),
     ]
 
-    sections = _extract_report_sections(report_text)
+    parsed_sections = _parse_generic_report_sections(report_text)
 
-    if sections["top5"]:
-        story.append(Paragraph("TOP 5 VIDEOS MAS VIRALES", styles["SectionHeading"]))
-        i = 0
-        while i < len(sections["top5"]):
-            line = sections["top5"][i].strip()
-            if not line:
-                i += 1
+    for title, lines in parsed_sections:
+        upper_title = _strip_accents(title).upper()
+        if "CONCLUSION EJECUTIVA" in upper_title:
+            conclusion_text = " ".join(
+                re.sub(r"^[-*•]\s+", "", line).strip()
+                for line in lines
+                if not _is_markdown_table_separator(line)
+            )
+            conclusion_text = re.sub(r"\s+", " ", conclusion_text).strip()
+            box = Table([[Paragraph(_format_inline_pdf(conclusion_text), styles["Body"])]], colWidths=[6.55 * inch])
+            box.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f9fafb")),
+                ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#d1d5db")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+                ("TOPPADDING", (0, 0), (-1, -1), 10),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+            ]))
+            story.append(KeepTogether([
+                Paragraph(_format_inline_pdf(title), styles["SectionHeading"]),
+                box,
+            ]))
+            story.append(Spacer(1, 0.1 * inch))
+            continue
+
+        story.append(Paragraph(_format_inline_pdf(title), styles["SectionHeading"]))
+        idx = 0
+        while idx < len(lines):
+            line = lines[idx]
+
+            if _is_markdown_table_row(line):
+                table_block: list[str] = []
+                while idx < len(lines) and _is_markdown_table_row(lines[idx]):
+                    table_block.append(lines[idx])
+                    idx += 1
+                pdf_table = _build_pdf_table(table_block, styles)
+                if pdf_table is not None:
+                    story.append(Spacer(1, 0.04 * inch))
+                    story.append(pdf_table)
+                    story.append(Spacer(1, 0.08 * inch))
                 continue
-            if " - URL: " in line:
-                line, url = line.rsplit(" - URL: ", 1)
-            else:
-                url = ""
-            story.append(Paragraph(html.escape(line), styles["BulletBody"], bulletText="-"))
-            i += 1
-            if i < len(sections["top5"]) and sections["top5"][i].startswith("Detalle:"):
-                detail = sections["top5"][i].split("Detalle:", 1)[1].strip()
-                story.append(Paragraph(html.escape(detail), styles["DetailBody"]))
-                i += 1
-            if i < len(sections["top5"]) and sections["top5"][i].startswith("URL:"):
-                url_line = sections["top5"][i].split("URL:", 1)[1].strip()
-                safe_url = html.escape(url_line or url, quote=True)
+
+            idx += 1
+            if _is_markdown_table_separator(line):
+                continue
+
+            sub_md = re.match(r"^#{3,6}\s+(.+)$", line)
+            if sub_md:
+                sub_title = sub_md.group(1).strip().strip("*")
+                story.append(Paragraph(_format_inline_pdf(sub_title), styles["SubHeading"]))
+                continue
+
+            if line.startswith("URL:"):
+                url_val = line.split("URL:", 1)[1].strip()
+                safe_url = html.escape(url_val, quote=True)
                 if safe_url:
                     story.append(Paragraph(f'URL: <a href="{safe_url}">Abrir video</a>', styles["LinkBody"]))
-                i += 1
-        story.append(Spacer(1, 0.12 * inch))
-
-    if sections["oportunidades"]:
-        story.append(Paragraph("OPORTUNIDADES PARA PIOLET", styles["SectionHeading"]))
-        for line in sections["oportunidades"][:4]:
-            cleaned = line.lstrip("-*0123456789. ").strip()
-            story.append(Paragraph(html.escape(cleaned), styles["BulletBody"], bulletText="-"))
-        story.append(Spacer(1, 0.12 * inch))
-
-    if sections["conclusion"]:
-        conclusion_text = " ".join(
-            line.lstrip("-*0123456789. ").strip()
-            for line in sections["conclusion"]
-        )
-        conclusion_text = re.sub(r"\s+", " ", conclusion_text).strip()
-        box = Table([[Paragraph(conclusion_text, styles["Body"])]] , colWidths=[6.55 * inch])
-        box.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f9fafb")),
-            ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#d1d5db")),
-            ("LEFTPADDING", (0, 0), (-1, -1), 10),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-            ("TOPPADDING", (0, 0), (-1, -1), 10),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-        ]))
-        story.append(KeepTogether([
-            Paragraph("CONCLUSION EJECUTIVA", styles["SectionHeading"]),
-            box,
-        ]))
+                continue
+            if line.startswith("Detalle:"):
+                detail = line.split("Detalle:", 1)[1].strip()
+                story.append(Paragraph(_format_inline_pdf(detail), styles["DetailBody"]))
+                continue
+            if re.match(r"^[-*•]\s+", line):
+                cleaned = re.sub(r"^[-*•]\s+", "", line).strip()
+                story.append(Paragraph(_format_inline_pdf(cleaned), styles["BulletBody"], bulletText="-"))
+                continue
+            story.append(Paragraph(_format_inline_pdf(line), styles["Body"]))
+        story.append(Spacer(1, 0.1 * inch))
 
     doc.build(story, onFirstPage=add_page_number, onLaterPages=add_page_number)
     pdf_bytes = buffer.getvalue()
@@ -909,7 +1116,7 @@ def _detalle_video_descriptivo(row: pd.Series) -> str:
     prompt = (
         "Escribe exactamente 2 frases completas en espanol para un reporte de marketing. "
         "La primera frase debe empezar con: 'El video se volvió viral porque'. "
-        "La segunda frase debe explicar por qué conecta con la audiencia y cerrar con una recomendacion implícita para Piolet. "
+        "La segunda frase debe explicar por qué conecta con la audiencia y cerrar con una recomendacion implícita para la marca. "
         "No uses viñetas, no expliques el proceso y no digas que eres un modelo.\n\n"
         f"Pilares detectados: {', '.join(pilares)}\n"
         f"{contexto}"
@@ -995,7 +1202,7 @@ def _conclusion_reporte_nemotron(top_lines: list[str], oportunidades: list[str])
     return (
         "Los videos funcionaron por una combinacion de interes rapido, claridad del mensaje y evidencia que apoya la credibilidad. "
         "La interaccion observada sugiere que el contenido responde a una necesidad concreta y facilita que el usuario lo considere relevante. "
-        "Piolet deberia replicar el angulo con una propuesta simple, un beneficio claro y una accion concreta."
+        "La marca deberia replicar el angulo con una propuesta simple, un beneficio claro y una accion concreta."
     )
 
 
@@ -1014,7 +1221,7 @@ def _conclusion_reporte_nemotron(top_lines: list[str], oportunidades: list[str])
         return (
             "Los videos funcionaron por una combinacion de interes rapido, claridad del mensaje y evidencia que apoya la credibilidad. "
             "La interaccion observada sugiere que el contenido responde a una necesidad concreta y facilita que el usuario lo considere relevante. "
-            "Piolet deberia replicar el angulo con una propuesta simple, un beneficio claro y una accion concreta."
+            "La marca deberia replicar el angulo con una propuesta simple, un beneficio claro y una accion concreta."
         )
 
     conclusion = _safe_chat_text(
@@ -1036,7 +1243,7 @@ def agente_interactivo():
     client = get_client()
 
     print("\n" + "="*60)
-    print(f" AGENTE PIOLET — {MODELO_CONVERSACION}")
+    print(f" AGENTE SOCIAL MEDIA AI ANALYTICS — {MODELO_CONVERSACION}")
     print("="*60)
 
     if not os.path.exists(DATA_PATH):
@@ -1049,7 +1256,7 @@ def agente_interactivo():
     print("Ejemplos:")
     print("  - ¿Qué tipo de videos generan más views en TikTok?")
     print("  - ¿Qué duración tienen los videos más virales?")
-    print("  - Dame 5 ideas de contenido para Piolet")
+    print("  - Dame 5 ideas de contenido para la marca")
     print("  - ¿Qué hashtags usa la competencia en sus mejores videos?\n")
 
     historial = []
@@ -1099,55 +1306,169 @@ def agente_interactivo():
             json.dump(historial, f, ensure_ascii=False, indent=2)
 
 
-def analisis_automatico(df_base: pd.DataFrame | None = None) -> str:
-    if df_base is None and not os.path.exists(DATA_PATH):
+SYSTEM_PROMPT_REPORTE_AGENTE2 = """
+Eres el Agente 2 (Redactor Estrategico de Reportes) de Social Media AI Analytics, especializado en inteligencia competitiva y estrategia de contenido en TikTok e Instagram.
+
+Recibirás:
+1) Métricas agregadas del dataset filtrado (TikTok e Instagram).
+2) Análisis multimodales estructurados en JSON producidos por el Agente 1 para los videos de mayor viral_score (grupo="top") y contraejemplos de menor viral_score (grupo="bottom").
+
+REGLAS OBLIGATORIAS:
+1. RUIDO DESCARTADO: Agrupa en una sección breve titulada exactamente "RUIDO DESCARTADO" todos los videos donde driver_principal == "atractivo_fisico" o replicable_para_marca == false. Explica en 2-3 líneas por qué inflaron vistas sin recomendarlos jamás como estrategia de marca. (Si existen videos con error_descarga == true, menciónalos en 1 línea como no disponibles para descarga sin inventar su contenido.)
+2. EXCLUSIVIDAD DE VIDEOS REPLICABLES: Construye los patrones ganadores, el contraste contra los contraejemplos de bajo rendimiento y las ideas/guiones accionables EXCLUSIVAMENTE a partir de videos con replicable_para_marca == true (y sin error_descarga). Nunca mezcles videos de ruido descartado en recomendaciones ni patrones ganadores.
+3. EVIDENCIA REAL: Usa solo métricas y observaciones presentes en el payload JSON (categoria_contenido, hook_visual_3s, hook_verbal_3s, formato, driver_principal, protagonismo_producto —puede ser null si no aplica a producto físico—, cta, resumen_contenido, razon_rendimiento, views, viral_score, engagement_rate). No inventes escenas ni cifras.
+4. ESTRUCTURA EXACTA DEL REPORTE (en español, tono ejecutivo, claro y directo, usando estos encabezados exactos):
+
+## RESUMEN DE METRICAS
+(Síntesis breve de volumen, plataformas y cuentas destacadas.)
+
+## RUIDO DESCARTADO
+(Lista compacta de cuentas/videos descartados con driver_principal="atractivo_fisico" o replicable_para_marca=false y explicación en 2-3 líneas de por qué inflaron vistas y no deben replicarse.)
+
+## PATRONES GANADORES
+(Solo videos con replicable_para_marca=true: hooks visuales y verbales en los primeros 3s, formatos dominantes, nivel de protagonismo_producto y CTAs que elevan viral_score y engagement.)
+
+## CONTRASTE VS. BAJO RENDIMIENTO
+(Comparación directa entre ganadores replicables y los contraejemplos del grupo "bottom": qué hacen mal los de bajo viral_score y qué evitar.)
+
+## IDEAS Y GUIONES ACCIONABLES
+(3 a 4 ideas concretas con estructura de mini-guion: Hook visual/verbal 0-3s, desarrollo, protagonismo del producto y CTA, derivadas exclusivamente de patrones con replicable_para_marca=true.)
+
+## CONCLUSION EJECUTIVA
+(Párrafo conciso de 3-4 frases con el diagnóstico principal y prioridad inmediata de contenido.)
+""".strip()
+
+
+def _resumen_metricas_agregadas(df: pd.DataFrame) -> dict:
+    por_plataforma = {}
+    if "platform" in df.columns:
+        for plat, grp in df.groupby("platform"):
+            por_plataforma[str(plat)] = {
+                "videos": int(len(grp)),
+                "cuentas": int(grp["account"].nunique()) if "account" in grp.columns else 0,
+                "views_promedio": round(float(grp["views"].mean()), 1) if "views" in grp.columns else 0.0,
+                "views_max": int(grp["views"].max()) if "views" in grp.columns else 0,
+                "engagement_promedio": round(float(grp["engagement_rate"].mean()), 2) if "engagement_rate" in grp.columns else 0.0,
+                "virales_gt_2x": int((grp["viral_score"] > 2).sum()) if "viral_score" in grp.columns else 0,
+            }
+
+    top_cuentas = []
+    if {"platform", "account", "views"}.issubset(df.columns):
+        agg = (
+            df.groupby(["platform", "account"], as_index=False)
+            .agg(
+                videos=("views", "count"),
+                views_promedio=("views", "mean"),
+                views_max=("views", "max"),
+                engagement_promedio=("engagement_rate", "mean"),
+                viral_score_promedio=("viral_score", "mean"),
+                virales_gt_2x=("viral_score", lambda x: int((x > 2).sum())),
+            )
+            .sort_values(["viral_score_promedio", "views_max"], ascending=[False, False])
+            .head(8)
+        )
+        for _, r in agg.iterrows():
+            top_cuentas.append({
+                "platform": str(r["platform"]),
+                "account": str(r["account"]),
+                "videos": int(r["videos"]),
+                "views_promedio": round(float(r["views_promedio"]), 1),
+                "views_max": int(r["views_max"]),
+                "engagement_promedio": round(float(r["engagement_promedio"]), 2),
+                "viral_score_promedio": round(float(r["viral_score_promedio"]), 2),
+                "virales_gt_2x": int(r["virales_gt_2x"]),
+            })
+
+    return {
+        "total_videos": int(len(df)),
+        "total_cuentas": int(df["account"].nunique()) if "account" in df.columns else 0,
+        "views_promedio_global": round(float(df["views"].mean()), 1) if "views" in df.columns else 0.0,
+        "engagement_promedio_global": round(float(df["engagement_rate"].mean()), 2) if "engagement_rate" in df.columns else 0.0,
+        "virales_gt_2x_global": int((df["viral_score"] > 2).sum()) if "viral_score" in df.columns else 0,
+        "por_plataforma": por_plataforma,
+        "top_cuentas": top_cuentas,
+    }
+
+
+def analisis_automatico(
+    df_filtrado: pd.DataFrame | None = None,
+    *,
+    top_n: int = 8,
+    bottom_n: int = 3,
+    on_phase=None,
+    on_video_progress=None,
+) -> str:
+    if df_filtrado is None and not os.path.exists(DATA_PATH):
         return "[Error] No hay datos. Corre primero: python scraper.py"
 
-    if df_base is None:
+    if df_filtrado is None:
         df, _ = cargar_datos()
     else:
-        df = df_base.copy()
-    top_df = _top_5_dashboard(df)
-    top_items = []
-    top_5_lines = []
-    for _, row in top_df.iterrows():
-        detalle = _detalle_video_nemotron_v2(row)
-        top_items.append(
-            {
-                "account": row.get("account", "unknown"),
-                "views": int(row.get("views", 0)),
-                "viral_score": float(row.get("viral_score", 0)),
-                "detail": detalle,
-                "url": row.get("url", ""),
-            }
-        )
-        top_5_lines.extend([
-            f"{row.get('account', 'unknown')} - {int(row.get('views', 0)):,} vistas - viral {float(row.get('viral_score', 0)):.2f}",
-            f"Detalle: {detalle}",
-            f"URL: {row.get('url', '')}",
-        ])
+        df = df_filtrado.copy()
 
-    oportunidades = _oportunidades_reporte(top_df)
-    conclusion = _conclusion_reporte_nemotron(
-        [
-            f"{item['account']} | views={item['views']} | viral={item['viral_score']:.2f} | {item['detail']}"
-            for item in top_items
+    if df.empty:
+        return "[Error] No hay videos disponibles con los filtros actuales."
+
+    from analizar_video import MODELO_MULTIMODAL, analizar_muestra_videos
+
+    if on_phase:
+        on_phase("analizando_videos", f"Fase 1/2: Analizando muestra de videos (Agente 1 — {MODELO_MULTIMODAL})...")
+
+    muestra_analizada = analizar_muestra_videos(
+        df,
+        top_n=top_n,
+        bottom_n=bottom_n,
+        progress_callback=on_video_progress,
+    )
+
+    ruido = [
+        v for v in muestra_analizada
+        if not v.get("error_descarga")
+        and not v.get("error_analisis")
+        and (v.get("driver_principal") == "atractivo_fisico" or v.get("replicable_para_marca") is False)
+    ]
+    replicables = [
+        v for v in muestra_analizada
+        if not v.get("error_descarga")
+        and not v.get("error_analisis")
+        and v.get("driver_principal") != "atractivo_fisico"
+        and v.get("replicable_para_marca") is True
+    ]
+    errores_descarga = [v for v in muestra_analizada if v.get("error_descarga") or v.get("error_analisis")]
+
+    payload = {
+        "metricas_agregadas": _resumen_metricas_agregadas(df),
+        "resumen_muestra_agente_1": {
+            "total_seleccionados": len(muestra_analizada),
+            "replicables_validos": len(replicables),
+            "ruido_descartado": len(ruido),
+            "errores_descarga_o_analisis": len(errores_descarga),
+        },
+        "videos_replicables": replicables,
+        "videos_ruido_descartado": ruido,
+        "videos_con_error": errores_descarga,
+    }
+
+    if on_phase:
+        on_phase("redactando_reporte", f"Fase 2/2: Redactando reporte estratégico (Agente 2 — {MODELO_REPORTE})...")
+
+    client = get_client()
+    user_prompt = (
+        "Redacta el reporte estratégico de Social Media AI Analytics siguiendo estrictamente todas las reglas del sistema.\n\n"
+        f"DATOS DEL ANALISIS (JSON):\n{json.dumps(payload, ensure_ascii=False, indent=2)}"
+    )
+
+    resp = client.chat.completions.create(
+        model=MODELO_REPORTE,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT_REPORTE_AGENTE2},
+            {"role": "user", "content": user_prompt},
         ],
-        oportunidades,
+        max_tokens=6000,
     )
-
-    reporte = "\n".join(
-        [
-            "TOP 5 VIDEOS MAS RELEVANTES",
-            *top_5_lines,
-            "",
-            "OPORTUNIDADES PARA PIOLET",
-            *[f"- {item}" for item in oportunidades],
-            "",
-            "CONCLUSION EJECUTIVA",
-            conclusion,
-        ]
-    )
+    reporte = _extraer_contenido(resp.choices[0]).strip()
+    if not reporte:
+        raise RuntimeError(f"El modelo {MODELO_REPORTE} devolvió una respuesta vacía.")
 
     os.makedirs("datos", exist_ok=True)
     with open("datos/reporte_automatico.txt", "w", encoding="utf-8") as f:
@@ -1205,7 +1526,7 @@ def stream_respuesta(
 
 
 SYSTEM_PROMPT_CONVERSACION = """
-Eres el asistente de Piolet Market Intelligence.
+Eres el asistente de Social Media AI Analytics.
 
 Tu tarea es conversar de forma natural con el usuario.
 
@@ -1252,7 +1573,7 @@ POR QUE FUNCIONO
 - ...
 - ...
 
-APRENDIZAJE PARA PIOLET
+APRENDIZAJE PARA LA MARCA
 - ...
 - ...
 """.strip()
@@ -1307,8 +1628,8 @@ def clasificar_intencion(pregunta: str, historial: list[dict] | None = None) -> 
     bye = ("adios", "hasta luego", "nos vemos", "bye", "chao", "cuidate")
     platform_phrases = (
         "que hace la plataforma", "para que sirve", "como funciona",
-        "que puedo hacer", "que hace piolet", "que hace este dashboard",
-        "explicame la plataforma", "que es piolet", "dashboard",
+        "que puedo hacer", "que hace social media ai analytics", "que hace este dashboard",
+        "explicame la plataforma", "que es social media ai analytics", "dashboard",
         "reporte pdf", "descargar pdf", "filtros", "videos analizados",
         "cuentas analizadas", "ayuda", "quien eres", "quien eres tu",
     )
@@ -1332,6 +1653,8 @@ def clasificar_intencion(pregunta: str, historial: list[dict] | None = None) -> 
         "historia de este video", "historia del video", "explica el hook",
         "explica este video", "analisis individual", "arco emocional",
         "mensaje implicito", "narrativa", "hook del video", "gancho",
+        "hook", "hooks", "visual", "ruido", "descartado", "guion", "guiones",
+        "reporte", "replicable", "contraejemplo", "atractivo", "cache",
         "analiza", "analisis", "analizar", "por que se hizo viral",
         "por que funciona", "por que funciono", "que podemos aprender",
         "que hizo bien", "este video", "ese video", "este contenido",
@@ -1396,7 +1719,7 @@ def _local_chat_reply(pregunta: str, intencion: str) -> str:
 
     if intencion == INTENCION_PLATAFORMA:
         return (
-            "Piolet Market Intelligence te ayuda a analizar videos, identificar patrones de viralidad, "
+            "Social Media AI Analytics te ayuda a analizar videos, identificar patrones de viralidad, "
             "comparar cuentas y generar recomendaciones basadas en los datos disponibles."
         )
 
@@ -1411,7 +1734,7 @@ def _local_chat_reply(pregunta: str, intencion: str) -> str:
 
     if any(frase in texto for frase in ("quien eres", "quien eres tu", "ayuda")):
         return (
-            "Soy el asistente de Piolet Market Intelligence. Puedo ayudarte a analizar videos, "
+            "Soy el asistente de Social Media AI Analytics. Puedo ayudarte a analizar videos, "
             "comparar cuentas, identificar patrones y sacar recomendaciones."
         )
 
@@ -1458,11 +1781,11 @@ def _local_recommendations_reply(context_data: str, pregunta: str) -> str:
         return (
             "Yo copiaría tres cosas de lo que ya funciona: un gancho muy rápido, un beneficio concreto por video "
             "y una prueba clara de credibilidad o uso real.\n\n"
-            "Para Piolet, eso se traduce en piezas cortas, directas y fáciles de consumir."
+            "Para la marca, eso se traduce en piezas cortas, directas y fáciles de consumir."
         )
     return (
         "Las estrategias que están funcionando suelen combinar curiosidad, beneficio claro y credibilidad.\n\n"
-        "Para Piolet, la mejor jugada es hacer videos cortos, educativos y con una promesa concreta desde los primeros segundos."
+        "Para la marca, la mejor jugada es hacer videos cortos, educativos y con una promesa concreta desde los primeros segundos."
     )
 
 
@@ -1472,7 +1795,7 @@ def _local_analysis_reply(context_data: str, pregunta: str) -> str:
         "- Tiene un gancho claro y rápido.\n"
         "- Comunica un beneficio o idea fácil de entender.\n"
         "- Suma credibilidad o curiosidad desde los primeros segundos.\n\n"
-        "APRENDIZAJE PARA PIOLET\n"
+        "APRENDIZAJE PARA LA MARCA\n"
         "- Mostrar beneficio concreto desde el inicio.\n"
         "- Evitar explicaciones largas.\n"
         "- Reforzar autoridad con evidencia simple."
@@ -1537,7 +1860,7 @@ def _normalize_structured_result(data: dict, intencion: str) -> dict:
 def _nemotron_prompt_for_intent(intencion: str) -> str:
     if intencion == INTENCION_RANKING:
         return """
-Eres Nemotron, motor analitico de Piolet.
+Eres Nemotron, motor analitico de Social Media AI Analytics.
 Devuelve SOLO JSON valido.
 Objetivo: identificar los videos o cuentas con mejor desempeno, detectar patrones y resumir razones probables de viralidad.
 Formato:
@@ -1545,32 +1868,32 @@ Formato:
 """.strip()
     if intencion == INTENCION_RECOMENDACIONES:
         return """
-Eres Nemotron, motor analitico de Piolet.
+Eres Nemotron, motor analitico de Social Media AI Analytics.
 Devuelve SOLO JSON valido.
-Objetivo: detectar oportunidades accionables, resumir patrones de exito y proponer aprendizajes para Piolet.
+Objetivo: detectar oportunidades accionables, resumir patrones de exito y proponer aprendizajes para la marca.
 Formato:
 {"intent":"recommendations","patterns":["string"],"reasoning":["string"],"recommendations":["string"],"top_videos":[],"confidence":"high|medium|low"}
 """.strip()
     if intencion == INTENCION_ANALISIS_INDIVIDUAL:
         return """
-Eres Nemotron, motor analitico de Piolet.
+Eres Nemotron, motor analitico de Social Media AI Analytics.
 Devuelve SOLO JSON valido.
-Objetivo: explicar por que el video funciona o no funciona, resumir causas probables de viralidad y extraer aprendizajes para Piolet.
+Objetivo: explicar por que el video funciona o no funciona, resumir causas probables de viralidad y extraer aprendizajes para la marca.
 Formato:
 {"intent":"analysis_individual","patterns":["string"],"reasoning":["string"],"takeaway":"string","recommendations":["string"],"confidence":"high|medium|low"}
 """.strip()
-    return "Eres Nemotron, motor analitico de Piolet. Devuelve SOLO JSON valido."
+    return "Eres Nemotron, motor analitico de Social Media AI Analytics. Devuelve SOLO JSON valido."
 
 
 def _gemma_prompt_for_intent(intencion: str) -> str:
     if intencion == INTENCION_AMBIGUA:
         return """
-Eres Gemma, el agente conversacional de Piolet Market Intelligence.
+Eres Gemma, el agente conversacional de Social Media AI Analytics.
 El usuario hizo una pregunta ambigua. Pide una aclaracion breve, natural y amable en espanol. No inventes analisis.
 """.strip()
     if intencion in {INTENCION_CONVERSACION, INTENCION_PLATAFORMA}:
         return """
-Eres Gemma, el agente conversacional de Piolet Market Intelligence.
+Eres Gemma, el agente conversacional de Social Media AI Analytics.
 Tu tarea es conversar de forma natural con el usuario.
 Responde saludos, preguntas generales y dudas sobre la plataforma.
 No generes analisis de videos a menos que el usuario lo solicite explicitamente.
@@ -1579,7 +1902,7 @@ Responde en espanol como ChatGPT.
 """.strip()
     if intencion == INTENCION_RANKING:
         return """
-Eres Gemma, el agente conversacional de Piolet Market Intelligence.
+Eres Gemma, el agente conversacional de Social Media AI Analytics.
 Recibiste un resultado estructurado de Nemotron.
 Tu trabajo es explicarlo de forma natural, breve y clara.
 No recalcules metricas, no inventes datos nuevos y no describas escenas.
@@ -1587,7 +1910,7 @@ Responde en espanol como ChatGPT.
 """.strip()
     if intencion == INTENCION_RECOMENDACIONES:
         return """
-Eres Gemma, el agente conversacional de Piolet Market Intelligence.
+Eres Gemma, el agente conversacional de Social Media AI Analytics.
 Recibiste un resultado estructurado de Nemotron.
 Tu trabajo es explicarlo de forma natural, breve y accionable.
 No inventes datos nuevos ni recalcules metricas.
@@ -1595,13 +1918,13 @@ Responde en espanol como ChatGPT.
 """.strip()
     if intencion == INTENCION_ANALISIS_INDIVIDUAL:
         return """
-Eres Gemma, el agente conversacional de Piolet Market Intelligence.
+Eres Gemma, el agente conversacional de Social Media AI Analytics.
 Recibiste un resultado estructurado de Nemotron.
 Tu trabajo es explicarlo de forma natural, breve y convincente.
 No inventes escenas, no recalcules metricas y no agregues datos nuevos.
 Responde en espanol como ChatGPT.
 """.strip()
-    return "Eres Gemma, el agente conversacional de Piolet Market Intelligence. Responde en espanol como ChatGPT."
+    return "Eres Gemma, el agente conversacional de Social Media AI Analytics. Responde en espanol como ChatGPT."
 
 
 def _build_nemotron_messages(historial: list[dict], pregunta: str, context_data: str, intencion: str) -> list[dict]:
@@ -1653,7 +1976,7 @@ def _nemotron_structured_result(historial: list[dict], pregunta: str, context_da
     raw = _call_model_text(
         model=MODELO_ANALISIS,
         messages=_build_nemotron_messages(historial, pregunta, context_data, intencion),
-        max_tokens=900,
+        max_tokens=3000,
     )
     parsed = _extract_json_object(raw)
     if not parsed:
@@ -1670,7 +1993,7 @@ def _gemma_explain_result(
     return _call_model_text(
         model=MODELO_CONVERSACION,
         messages=_build_gemma_messages(historial, pregunta, intencion, structured_result),
-        max_tokens=700,
+        max_tokens=3000,
     )
 
 
@@ -1713,59 +2036,237 @@ def _log_model_error(contexto: str, error: Exception) -> None:
             pass
 
 
+def extraer_url_video(texto: str) -> str | None:
+    from analizar_video import extraer_url_video as _extraer_url_video
+
+    return _extraer_url_video(texto)
+
+
+def _resumen_cache_multimodal(max_videos: int = 20) -> str:
+    """Construye un resumen compacto de datos/video_analysis_cache.json y del último reporte."""
+    from analizar_video import CACHE_PATH, _cargar_cache, _normalizar_analisis
+
+    cache = _cargar_cache(CACHE_PATH)
+    bloques: list[str] = []
+
+    if cache:
+        meta_por_url: dict[str, dict] = {}
+        if os.path.exists(DATA_PATH):
+            try:
+                df_csv = pd.read_csv(DATA_PATH)
+                for _, r in df_csv.iterrows():
+                    u = str(r.get("url") or "").strip()
+                    if u:
+                        meta_por_url[u] = {
+                            "platform": str(r.get("platform") or ""),
+                            "account": str(r.get("account") or ""),
+                            "views": int(float(r.get("views") or 0)),
+                            "viral_score": round(float(r.get("viral_score") or 0), 2),
+                        }
+            except Exception:
+                pass
+
+        replicables = 0
+        ruido = 0
+        lineas_videos: list[str] = []
+        for url, raw_entry in list(cache.items())[:max_videos]:
+            norm = _normalizar_analisis(raw_entry)
+            es_ruido = norm["driver_principal"] == "atractivo_fisico" or not norm["replicable_para_marca"]
+            if es_ruido:
+                ruido += 1
+            else:
+                replicables += 1
+
+            info = meta_por_url.get(url, {})
+            cuenta = info.get("account") or raw_entry.get("account") or "externo"
+            plat = info.get("platform") or raw_entry.get("platform") or ""
+            metricas = (
+                f" | views={info['views']:,} viral={info['viral_score']}"
+                if "views" in info else ""
+            )
+            prot = "N/A" if norm["protagonismo_producto"] is None else f"{norm['protagonismo_producto']}/5"
+            estado = "RUIDO_DESCARTADO" if es_ruido else "REPLICABLE"
+            lineas_videos.append(
+                f"- [{estado}] @{cuenta} ({plat}){metricas} | cat={norm['categoria_contenido']} "
+                f"| driver={norm['driver_principal']} | formato={norm['formato']} | prod={prot}\n"
+                f"  Hook visual 3s: {norm['hook_visual_3s']}\n"
+                f"  Hook verbal 3s: {norm['hook_verbal_3s']} | CTA: {norm['cta']}\n"
+                f"  Razón: {norm['razon_rendimiento']} | URL: {url}"
+            )
+
+        bloques.append(
+            f"=== MEMORIA MULTIMODAL ({len(cache)} videos cacheados: {replicables} replicables, {ruido} ruido descartado) ===\n"
+            + "\n".join(lineas_videos)
+        )
+
+    reporte_path = "datos/reporte_automatico.txt"
+    if os.path.exists(reporte_path):
+        try:
+            with open(reporte_path, "r", encoding="utf-8") as f:
+                rep_txt = f.read().strip()
+            if rep_txt:
+                bloques.append(
+                    "=== ULTIMO REPORTE ESTRATEGICO GENERADO (resumen para iterar guiones) ===\n"
+                    + _trim_text(rep_txt, max_chars=3500)
+                )
+        except Exception:
+            pass
+
+    return "\n\n".join(bloques)
+
+
+SYSTEM_PROMPT_CHAT_VIDEO_URL = """
+Eres el asistente estratégico de Social Media AI Analytics, 100% agnóstico al nicho (productos físicos, servicios, marca personal, educación, entretenimiento, etc.).
+
+Acabas de recibir el análisis multimodal en JSON de un video real enviado por el usuario (TikTok, Instagram Reels o YouTube Shorts).
+Responde en español, de forma directa, clara y accionable, siguiendo EXACTAMENTE esta estructura:
+
+### 1. Primeros 3 segundos (Hook)
+- **Hook visual:** describe exactamente lo observado en `hook_visual_3s`.
+- **Hook verbal / texto:** indica `hook_verbal_3s` y `formato`.
+
+### 2. Por qué funciona (o falla)
+- Explica con base en `razon_rendimiento`, `resumen_contenido`, `driver_principal` y métricas disponibles (si existen) sin inventar escenas.
+
+### 3. ¿Es replicable?
+- Responde Sí o No según `replicable_para_marca`, indicando `categoria_contenido`, `driver_principal` y `protagonismo_producto` (omite o indica "No aplica" si es `null`). Si es `atractivo_fisico` o no replicable, explica brevemente por qué no conviene copiarlo como estrategia.
+
+### 4. Ideas accionables (2–3 propuestas)
+- Propón 2 a 3 ideas concretas (con hook 0–3s, ángulo y CTA) adaptadas al objetivo expresado por el usuario en su pregunta, o al nicho natural del video si no especificó un objetivo propio.
+""".strip()
+
+SYSTEM_PROMPT_CHAT_GENERAL = """
+Eres el asistente estratégico conversacional de Social Media AI Analytics, 100% agnóstico al nicho.
+Tienes acceso a:
+1) Métricas del dashboard actual (TikTok e Instagram).
+2) Memoria multimodal de videos ya analizados en caché (hooks visuales/verbales de los primeros 3s, categorías, drivers, ruido descartado, replicabilidad y razones de rendimiento).
+3) El último reporte generado (cuando exista) para iterar sobre guiones o ideas.
+
+Reglas:
+- Si el usuario solo saluda o pregunta qué hace la plataforma, responde breve, natural y amable sin volcar datos no pedidos.
+- Cuando pregunte por métricas, hooks visuales, ruido descartado, patrones, comparativas o quiera iterar guiones del reporte, usa evidencia real del contexto y la memoria multimodal.
+- Nunca inventes escenas, cifras ni cuentas que no estén en el contexto.
+- Si el usuario pregunta por un video concreto que no está en caché, indícale que puede pegar la URL de TikTok, Instagram Reels o YouTube Shorts aquí mismo para analizarlo en vivo.
+- Responde siempre en español con claridad y síntesis.
+""".strip()
+
+
+def _stream_openrouter_chunks(*, model: str, messages: list[dict], max_tokens: int):
+    client = get_client()
+    stream = client.chat.completions.create(
+        model=model,
+        messages=messages,
+        max_tokens=max_tokens,
+        stream=True,
+    )
+    yielded = False
+    for chunk in stream:
+        if not chunk.choices:
+            continue
+        delta = chunk.choices[0].delta
+        piece = getattr(delta, "content", None) or ""
+        if piece:
+            yielded = True
+            yield piece
+    if not yielded:
+        yield "No recibí contenido del modelo. Intenta reformular tu pregunta."
+
+
+def stream_respuesta_video_url(
+    historial: list[dict],
+    pregunta: str,
+    analisis_video: dict,
+):
+    """Generador streaming para diagnosticar una URL analizada con Agente 1."""
+    if analisis_video.get("error_descarga"):
+        detalle = analisis_video.get("error_detalle") or "video privado, eliminado o bloqueado"
+        yield (
+            f"No pude descargar el video desde esa URL ({detalle}). "
+            "Verifica que la publicación sea pública o prueba con otro enlace de TikTok, Instagram Reels o YouTube Shorts."
+        )
+        return
+
+    if analisis_video.get("error_analisis"):
+        detalle = analisis_video.get("error_detalle") or "error en el análisis multimodal"
+        yield f"Descargué el video, pero falló el análisis multimodal ({detalle}). Intenta de nuevo en unos segundos."
+        return
+
+    mensajes = [
+        {"role": "system", "content": SYSTEM_PROMPT_CHAT_VIDEO_URL},
+        *_history_for_intent(historial, INTENCION_CONVERSACION),
+        {
+            "role": "user",
+            "content": (
+                f"Mensaje / objetivo del usuario:\n{pregunta}\n\n"
+                f"ANALISIS MULTIMODAL DEL VIDEO (JSON):\n"
+                f"{json.dumps(analisis_video, ensure_ascii=False, indent=2)}"
+            ),
+        },
+    ]
+
+    try:
+        yield from _stream_openrouter_chunks(
+            model=MODELO_CONVERSACION,
+            messages=mensajes,
+            max_tokens=3000,
+        )
+    except Exception as e:
+        _log_model_error("stream_respuesta_video_url", e)
+        yield _openrouter_error_message(e, INTENCION_ANALISIS_INDIVIDUAL)
+
+
 def stream_respuesta(
     historial: list[dict],
     pregunta: str,
     context_data: str,
     intencion: str | None = None,
+    video_analysis: dict | None = None,
 ):
-    """Generador de chunks para st.write_stream en dashboard.py"""
+    """Generador de chunks en streaming para st.write_stream en dashboard.py."""
+    if video_analysis is not None:
+        yield from stream_respuesta_video_url(historial, pregunta, video_analysis)
+        return
+
     if intencion is None:
         intencion = clasificar_intencion(pregunta, historial)
-    if intencion == INTENCION_AMBIGUA:
-        try:
-            yield _gemma_explain_result(historial, pregunta, intencion)
-        except Exception as e:
-            print(f"[OpenRouterError][stream_respuesta][gemma-ambiguous] {type(e).__name__}: {e}")
-            yield "No me quedo claro si quieres una respuesta general o un analisis de videos. Si quieres, dime si buscas ranking, analisis o recomendaciones."
-        return
-    if intencion in {INTENCION_CONVERSACION, INTENCION_PLATAFORMA}:
-        try:
-            yield _gemma_explain_result(historial, pregunta, intencion)
-        except Exception as e:
-            print(f"[OpenRouterError][stream_respuesta][gemma-chat] {type(e).__name__}: {e}")
+
+    memoria_multimodal = _resumen_cache_multimodal()
+    contexto_combinado = context_data or ""
+    if memoria_multimodal:
+        contexto_combinado = f"{contexto_combinado}\n\n{memoria_multimodal}".strip()
+
+    user_content = pregunta
+    if intencion not in {INTENCION_CONVERSACION, INTENCION_PLATAFORMA} or memoria_multimodal:
+        user_content = (
+            f"Pregunta del usuario:\n{pregunta}\n\n"
+            f"CONTEXTO DISPONIBLE (úsalo solo si la pregunta lo requiere):\n"
+            f"{_trim_text(contexto_combinado, max_chars=16000)}"
+        )
+
+    mensajes = [
+        {"role": "system", "content": SYSTEM_PROMPT_CHAT_GENERAL},
+        *_history_for_intent(historial, INTENCION_CONVERSACION),
+        {"role": "user", "content": user_content},
+    ]
+
+    try:
+        yield from _stream_openrouter_chunks(
+            model=MODELO_CONVERSACION,
+            messages=mensajes,
+            max_tokens=3000,
+        )
+    except Exception as e:
+        _log_model_error(f"stream_respuesta intent={intencion}", e)
+        if intencion in {INTENCION_CONVERSACION, INTENCION_PLATAFORMA}:
             yield _local_chat_reply(pregunta, intencion)
-        return
-    if intencion in {INTENCION_RANKING, INTENCION_RECOMENDACIONES, INTENCION_ANALISIS_INDIVIDUAL, INTENCION_COMPARACION}:
-        try:
-            structured = _nemotron_structured_result(historial, pregunta, context_data, intencion)
-        except Exception as e:
-            print(f"[OpenRouterError][stream_respuesta][nemotron] intent={intencion} error={type(e).__name__}: {e}")
-            if intencion == INTENCION_RANKING:
-                yield _local_ranking_reply(context_data, pregunta)
-            elif intencion == INTENCION_RECOMENDACIONES:
-                yield _local_recommendations_reply(context_data, pregunta)
-            elif intencion == INTENCION_ANALISIS_INDIVIDUAL:
-                yield _local_analysis_reply(context_data, pregunta)
-            else:
-                yield _local_ranking_reply(context_data, pregunta)
-            return
-
-        try:
-            yield _gemma_explain_result(historial, pregunta, intencion, structured)
-        except Exception as e:
-            print(f"[OpenRouterError][stream_respuesta][gemma-final] intent={intencion} error={type(e).__name__}: {e}")
-            if intencion == INTENCION_RANKING:
-                yield _local_ranking_reply(context_data, pregunta)
-            elif intencion == INTENCION_RECOMENDACIONES:
-                yield _local_recommendations_reply(context_data, pregunta)
-            elif intencion == INTENCION_ANALISIS_INDIVIDUAL:
-                yield _local_analysis_reply(context_data, pregunta)
-            else:
-                yield _openrouter_error_message(e, intencion)
-        return
-
-    yield _local_chat_reply(pregunta, INTENCION_CONVERSACION)
+        elif intencion == INTENCION_RANKING:
+            yield _local_ranking_reply(context_data, pregunta)
+        elif intencion == INTENCION_RECOMENDACIONES:
+            yield _local_recommendations_reply(context_data, pregunta)
+        elif intencion == INTENCION_ANALISIS_INDIVIDUAL:
+            yield _local_analysis_reply(context_data, pregunta)
+        else:
+            yield _openrouter_error_message(e, intencion)
 
 
 if __name__ == "__main__":
