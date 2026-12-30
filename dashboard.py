@@ -599,8 +599,10 @@ def render_controls_panel(df: pd.DataFrame, apify_spent: float | None) -> tuple[
             st.session_state.historial = []
             st.session_state.chat_ultima_respuesta = ""
             st.session_state.chat_ultimo_con_url = False
+            st.session_state.chat_llmops = None
             st.session_state.reporte_texto = ""
             st.session_state.reporte_pdf = None
+            st.session_state.reporte_llmops = None
             st.rerun()
         if st.session_state.get("logged_in") and st.button(
             "Actualizar datos (scraper)", type="secondary", use_container_width=True
@@ -735,6 +737,7 @@ def render_agent(context_data: str, df_filtrado: pd.DataFrame) -> None:
     def _clear_report_state() -> None:
         st.session_state.reporte_texto = ""
         st.session_state.reporte_pdf = None
+        st.session_state.reporte_llmops = None
         for report_path in (
             Path("datos/reporte_automatico.txt"),
             Path("output/pdf/reporte_automatico.pdf"),
@@ -756,10 +759,14 @@ def render_agent(context_data: str, df_filtrado: pd.DataFrame) -> None:
         st.session_state.chat_ultima_respuesta = ""
     if "chat_ultimo_con_url" not in st.session_state:
         st.session_state.chat_ultimo_con_url = False
+    if "chat_llmops" not in st.session_state:
+        st.session_state.chat_llmops = None
     if "reporte_texto" not in st.session_state:
         st.session_state.reporte_texto = ""
     if "reporte_pdf" not in st.session_state:
         st.session_state.reporte_pdf = None
+    if "reporte_llmops" not in st.session_state:
+        st.session_state.reporte_llmops = None
 
     for msg in st.session_state.historial:
         rol = "user" if msg["role"] == "user" else "assistant"
@@ -818,6 +825,7 @@ def render_agent(context_data: str, df_filtrado: pd.DataFrame) -> None:
             st.session_state.historial.append({"role": "assistant", "content": respuesta})
             st.session_state.chat_ultima_respuesta = str(respuesta or "")
             st.session_state.chat_ultimo_con_url = True
+            st.session_state.chat_llmops = agent_mod.get_last_chat_metrics()
         else:
             intencion = clasificar_intencion(pregunta, st.session_state.historial)
             with st.chat_message("assistant"):
@@ -839,6 +847,12 @@ def render_agent(context_data: str, df_filtrado: pd.DataFrame) -> None:
             st.session_state.historial.append({"role": "assistant", "content": respuesta})
             st.session_state.chat_ultima_respuesta = str(respuesta or "")
             st.session_state.chat_ultimo_con_url = False
+            st.session_state.chat_llmops = agent_mod.get_last_chat_metrics()
+
+    if st.session_state.chat_llmops:
+        resumen_chat_ops = agent_mod.formatear_resumen_llmops(st.session_state.chat_llmops)
+        if resumen_chat_ops:
+            st.caption(resumen_chat_ops)
 
     if st.session_state.chat_ultima_respuesta or st.session_state.historial:
         col_pdf_chat, col_clear_chat, _ = st.columns([1.4, 1.0, 3.6])
@@ -865,6 +879,7 @@ def render_agent(context_data: str, df_filtrado: pd.DataFrame) -> None:
                 st.session_state.historial = []
                 st.session_state.chat_ultima_respuesta = ""
                 st.session_state.chat_ultimo_con_url = False
+                st.session_state.chat_llmops = None
                 st.rerun()
 
     st.write("")
@@ -903,6 +918,7 @@ def render_agent(context_data: str, df_filtrado: pd.DataFrame) -> None:
         if reporte and pdf_bytes:
             st.session_state.reporte_texto = reporte
             st.session_state.reporte_pdf = pdf_bytes
+            st.session_state.reporte_llmops = agent_mod.get_last_report_metrics()
             st.rerun()
 
     if st.session_state.reporte_pdf:
@@ -922,6 +938,10 @@ def render_agent(context_data: str, df_filtrado: pd.DataFrame) -> None:
     if st.session_state.reporte_texto:
         st.markdown("### Reporte generado")
         st.markdown(st.session_state.reporte_texto)
+        if st.session_state.reporte_llmops:
+            resumen_rep_ops = agent_mod.formatear_resumen_llmops(st.session_state.reporte_llmops)
+            if resumen_rep_ops:
+                st.caption(resumen_rep_ops)
 
 
 def main() -> None:

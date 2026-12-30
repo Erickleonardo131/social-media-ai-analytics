@@ -63,6 +63,38 @@ MODELO_ANALISIS = "google/gemini-3.8-flash"
 MODELO_CONCLUSION = "google/gemini-3.8-flash"
 MODELO_REPORTE = "anthropic/claude-sonnet-5.6"
 
+LAST_REPORT_METRICS: dict = {}
+LAST_CHAT_METRICS: dict = {}
+
+
+def get_last_report_metrics() -> dict:
+    return dict(LAST_REPORT_METRICS)
+
+
+def get_last_chat_metrics() -> dict:
+    return dict(LAST_CHAT_METRICS)
+
+
+def formatear_resumen_llmops(metrics: dict | None) -> str:
+    if not isinstance(metrics, dict) or not metrics:
+        return ""
+    videos_cache = int(metrics.get("videos_cache") or 0)
+    videos_api = int(metrics.get("videos_api") or 0)
+    tokens_totales = int(metrics.get("tokens_totales") or 0)
+    costo_usd = float(metrics.get("costo_usd") or 0.0)
+    estimado = bool(metrics.get("estimado"))
+
+    costo_str = f"~${costo_usd:.4f} USD" if costo_usd < 0.01 else f"~${costo_usd:.3f} USD"
+    sufijo_est = " (est.)" if estimado else ""
+
+    if videos_cache > 0 or videos_api > 0:
+        return (
+            f"⚡ LLMOps: {videos_cache} desde caché · {videos_api} vía API · "
+            f"{tokens_totales:,} tokens{sufijo_est} · {costo_str}"
+        )
+    modelo = str(metrics.get("modelo") or MODELO_CONVERSACION)
+    return f"⚡ LLMOps: {modelo} · {tokens_totales:,} tokens{sufijo_est} · {costo_str}"
+
 SYSTEM_PROMPT = """
 Eres un agente experto en marketing de contenido y analítica de redes sociales para Social Media AI Analytics.
 Tu trabajo es analizar datos de redes sociales de la competencia y dar recomendaciones claras,
@@ -1409,7 +1441,11 @@ def analisis_automatico(
     if df.empty:
         return "[Error] No hay videos disponibles con los filtros actuales."
 
-    from analizar_video import MODELO_MULTIMODAL, analizar_muestra_videos
+    from analizar_video import (
+        MODELO_MULTIMODAL,
+        analizar_muestra_videos,
+        extraer_usage_openrouter,
+    )
 
     if on_phase:
         on_phase("analizando_videos", f"Fase 1/2: Analizando muestra de videos (Agente 1 — {MODELO_MULTIMODAL})...")
@@ -1421,20 +1457,37 @@ def analisis_automatico(
         progress_callback=on_video_progress,
     )
 
+    videos_cache = sum(1 for v in muestra_analizada if v.get("from_cache"))
+    videos_api = sum(
+        1 for v in muestra_analizada
+        if not v.get("from_cache") and not v.get("error_descarga") and not v.get("error_analisis")
+    )
+    a1_prompt = sum(int((v.get("usage") or {}).get("prompt_tokens") or 0) for v in muestra_analizada)
+    a1_completion = sum(int((v.get("usage") or {}).get("completion_tokens") or 0) for v in muestra_analizada)
+    a1_total = sum(int((v.get("usage") or {}).get("total_tokens") or 0) for v in muestra_analizada)
+    a1_cost = sum(float((v.get("usage") or {}).get("cost_usd") or 0.0) for v in muestra_analizada)
+    a1_estimado = any(bool((v.get("usage") or {}).get("estimado")) for v in muestra_analizada)
+
+    def _sin_usage(item: dict) -> dict:
+        return {k: val for k, val in item.items() if k != "usage"}
+
     ruido = [
-        v for v in muestra_analizada
+        _sin_usage(v) for v in muestra_analizada
         if not v.get("error_descarga")
         and not v.get("error_analisis")
         and (v.get("driver_principal") == "atractivo_fisico" or v.get("replicable_para_marca") is False)
     ]
     replicables = [
-        v for v in muestra_analizada
+        _sin_usage(v) for v in muestra_analizada
         if not v.get("error_descarga")
         and not v.get("error_analisis")
         and v.get("driver_principal") != "atractivo_fisico"
         and v.get("replicable_para_marca") is True
     ]
-    errores_descarga = [v for v in muestra_analizada if v.get("error_descarga") or v.get("error_analisis")]
+    errores_descarga = [
+        _sin_usage(v) for v in muestra_analizada
+        if v.get("error_descarga") or v.get("error_analisis")
+    ]
 
     payload = {
         "metricas_agregadas": _resumen_metricas_agregadas(df),
@@ -1469,6 +1522,25 @@ def analisis_automatico(
     reporte = _extraer_contenido(resp.choices[0]).strip()
     if not reporte:
         raise RuntimeError(f"El modelo {MODELO_REPORTE} devolvió una respuesta vacía.")
+
+    a2_usage = extraer_usage_openrouter(
+        getattr(resp, "usage", None),
+        MODELO_REPORTE,
+        fallback_prompt_chars=len(SYSTEM_PROMPT_REPORTE_AGENTE2) + len(user_prompt),
+        fallback_completion_chars=len(reporte),
+    )
+
+    LAST_REPORT_METRICS.clear()
+    LAST_REPORT_METRICS.update({
+        "videos_cache": videos_cache,
+        "videos_api": videos_api,
+        "prompt_tokens": a1_prompt + a2_usage["prompt_tokens"],
+        "completion_tokens": a1_completion + a2_usage["completion_tokens"],
+        "tokens_totales": a1_total + a2_usage["total_tokens"],
+        "costo_usd": round(a1_cost + a2_usage["cost_usd"], 6),
+        "modelo": f"{MODELO_MULTIMODAL} + {MODELO_REPORTE}" if videos_api > 0 else MODELO_REPORTE,
+        "estimado": bool(a1_estimado or a2_usage["estimado"]),
+    })
 
     os.makedirs("datos", exist_ok=True)
     with open("datos/reporte_automatico.txt", "w", encoding="utf-8") as f:
@@ -2151,23 +2223,83 @@ Reglas:
 """.strip()
 
 
-def _stream_openrouter_chunks(*, model: str, messages: list[dict], max_tokens: int):
+def _contar_caracteres_mensajes(messages: list[dict]) -> int:
+    total = 0
+    for msg in messages:
+        content = msg.get("content", "")
+        if isinstance(content, str):
+            total += len(content)
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "text":
+                    total += len(str(part.get("text") or ""))
+    return total
+
+
+def _stream_openrouter_chunks(
+    *,
+    model: str,
+    messages: list[dict],
+    max_tokens: int,
+    usage_out: dict | None = None,
+):
+    from analizar_video import extraer_usage_openrouter
+
     client = get_client()
-    stream = client.chat.completions.create(
-        model=model,
-        messages=messages,
-        max_tokens=max_tokens,
-        stream=True,
-    )
+    try:
+        stream = client.chat.completions.create(
+            model=model,
+            messages=messages,
+            max_tokens=max_tokens,
+            stream=True,
+            stream_options={"include_usage": True},
+        )
+    except TypeError:
+        stream = client.chat.completions.create(
+            model=model,
+            messages=messages,
+            max_tokens=max_tokens,
+            stream=True,
+        )
+    except Exception as exc:
+        if "stream_options" in str(exc).lower():
+            stream = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                max_tokens=max_tokens,
+                stream=True,
+            )
+        else:
+            raise
+
     yielded = False
+    completion_chars = 0
+    stream_usage = None
     for chunk in stream:
-        if not chunk.choices:
+        chunk_usage = getattr(chunk, "usage", None)
+        if chunk_usage is not None:
+            stream_usage = chunk_usage
+        if not getattr(chunk, "choices", None):
             continue
         delta = chunk.choices[0].delta
         piece = getattr(delta, "content", None) or ""
         if piece:
             yielded = True
+            completion_chars += len(piece)
             yield piece
+
+    if usage_out is not None:
+        prompt_chars = _contar_caracteres_mensajes(messages)
+        usage_out.clear()
+        usage_out.update(
+            extraer_usage_openrouter(
+                stream_usage,
+                model,
+                fallback_prompt_chars=prompt_chars,
+                fallback_completion_chars=completion_chars,
+            )
+        )
+
     if not yielded:
         yield "No recibí contenido del modelo. Intenta reformular tu pregunta."
 
@@ -2178,7 +2310,28 @@ def stream_respuesta_video_url(
     analisis_video: dict,
 ):
     """Generador streaming para diagnosticar una URL analizada con Agente 1."""
+    LAST_CHAT_METRICS.clear()
+    a1_usage = analisis_video.get("usage") or {}
+    v_cache = 1 if analisis_video.get("from_cache") else 0
+    v_api = (
+        1
+        if not analisis_video.get("from_cache")
+        and not analisis_video.get("error_descarga")
+        and not analisis_video.get("error_analisis")
+        else 0
+    )
+
     if analisis_video.get("error_descarga"):
+        LAST_CHAT_METRICS.update({
+            "videos_cache": 0,
+            "videos_api": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "tokens_totales": 0,
+            "costo_usd": 0.0,
+            "modelo": MODELO_CONVERSACION,
+            "estimado": False,
+        })
         detalle = analisis_video.get("error_detalle") or "video privado, eliminado o bloqueado"
         yield (
             f"No pude descargar el video desde esa URL ({detalle}). "
@@ -2187,10 +2340,21 @@ def stream_respuesta_video_url(
         return
 
     if analisis_video.get("error_analisis"):
+        LAST_CHAT_METRICS.update({
+            "videos_cache": 0,
+            "videos_api": 0,
+            "prompt_tokens": int(a1_usage.get("prompt_tokens") or 0),
+            "completion_tokens": int(a1_usage.get("completion_tokens") or 0),
+            "tokens_totales": int(a1_usage.get("total_tokens") or 0),
+            "costo_usd": float(a1_usage.get("cost_usd") or 0.0),
+            "modelo": MODELO_CONVERSACION,
+            "estimado": bool(a1_usage.get("estimado")),
+        })
         detalle = analisis_video.get("error_detalle") or "error en el análisis multimodal"
         yield f"Descargué el video, pero falló el análisis multimodal ({detalle}). Intenta de nuevo en unos segundos."
         return
 
+    analisis_limpio = {k: val for k, val in analisis_video.items() if k != "usage"}
     mensajes = [
         {"role": "system", "content": SYSTEM_PROMPT_CHAT_VIDEO_URL},
         *_history_for_intent(historial, INTENCION_CONVERSACION),
@@ -2199,20 +2363,33 @@ def stream_respuesta_video_url(
             "content": (
                 f"Mensaje / objetivo del usuario:\n{pregunta}\n\n"
                 f"ANALISIS MULTIMODAL DEL VIDEO (JSON):\n"
-                f"{json.dumps(analisis_video, ensure_ascii=False, indent=2)}"
+                f"{json.dumps(analisis_limpio, ensure_ascii=False, indent=2)}"
             ),
         },
     ]
 
+    chat_usage: dict = {}
     try:
         yield from _stream_openrouter_chunks(
             model=MODELO_CONVERSACION,
             messages=mensajes,
             max_tokens=3000,
+            usage_out=chat_usage,
         )
     except Exception as e:
         _log_model_error("stream_respuesta_video_url", e)
         yield _openrouter_error_message(e, INTENCION_ANALISIS_INDIVIDUAL)
+    finally:
+        LAST_CHAT_METRICS.update({
+            "videos_cache": v_cache,
+            "videos_api": v_api,
+            "prompt_tokens": int(a1_usage.get("prompt_tokens") or 0) + int(chat_usage.get("prompt_tokens") or 0),
+            "completion_tokens": int(a1_usage.get("completion_tokens") or 0) + int(chat_usage.get("completion_tokens") or 0),
+            "tokens_totales": int(a1_usage.get("total_tokens") or 0) + int(chat_usage.get("total_tokens") or 0),
+            "costo_usd": round(float(a1_usage.get("cost_usd") or 0.0) + float(chat_usage.get("cost_usd") or 0.0), 6),
+            "modelo": MODELO_CONVERSACION,
+            "estimado": bool(a1_usage.get("estimado") or chat_usage.get("estimado")),
+        })
 
 
 def stream_respuesta(
@@ -2227,6 +2404,7 @@ def stream_respuesta(
         yield from stream_respuesta_video_url(historial, pregunta, video_analysis)
         return
 
+    LAST_CHAT_METRICS.clear()
     if intencion is None:
         intencion = clasificar_intencion(pregunta, historial)
 
@@ -2249,11 +2427,13 @@ def stream_respuesta(
         {"role": "user", "content": user_content},
     ]
 
+    chat_usage: dict = {}
     try:
         yield from _stream_openrouter_chunks(
             model=MODELO_CONVERSACION,
             messages=mensajes,
             max_tokens=3000,
+            usage_out=chat_usage,
         )
     except Exception as e:
         _log_model_error(f"stream_respuesta intent={intencion}", e)
@@ -2267,6 +2447,17 @@ def stream_respuesta(
             yield _local_analysis_reply(context_data, pregunta)
         else:
             yield _openrouter_error_message(e, intencion)
+    finally:
+        LAST_CHAT_METRICS.update({
+            "videos_cache": 0,
+            "videos_api": 0,
+            "prompt_tokens": int(chat_usage.get("prompt_tokens") or 0),
+            "completion_tokens": int(chat_usage.get("completion_tokens") or 0),
+            "tokens_totales": int(chat_usage.get("total_tokens") or 0),
+            "costo_usd": round(float(chat_usage.get("cost_usd") or 0.0), 6),
+            "modelo": MODELO_CONVERSACION,
+            "estimado": bool(chat_usage.get("estimado")),
+        })
 
 
 if __name__ == "__main__":

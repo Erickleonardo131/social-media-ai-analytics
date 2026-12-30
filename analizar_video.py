@@ -21,6 +21,107 @@ MODELO_MULTIMODAL = "google/gemini-3.8-flash"
 CACHE_PATH = Path("datos/video_analysis_cache.json")
 MAX_VIDEO_BYTES = 30 * 1024 * 1024  # 30 MB límite de seguridad para base64
 
+# Tarifas de respaldo en USD por 1,000,000 de tokens (OpenRouter)
+TARIFAS_POR_MILLON: dict[str, dict[str, float]] = {
+    "google/gemini-3.8-flash": {"prompt": 0.825, "completion": 4.125},
+    "anthropic/claude-sonnet-5.6": {"prompt": 2.0, "completion": 10.0},
+    "anthropic/claude-sonnet-4": {"prompt": 3.0, "completion": 15.0},
+}
+
+
+def usage_vacio() -> dict[str, Any]:
+    return {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "cost_usd": 0.0,
+        "estimado": False,
+    }
+
+
+def calcular_costo_usd(model: str, prompt_tokens: int, completion_tokens: int) -> float:
+    tarifa = TARIFAS_POR_MILLON.get(model)
+    if not tarifa:
+        tarifa = TARIFAS_POR_MILLON["google/gemini-3.8-flash"]
+    costo = (
+        (max(int(prompt_tokens), 0) / 1_000_000.0) * tarifa["prompt"]
+        + (max(int(completion_tokens), 0) / 1_000_000.0) * tarifa["completion"]
+    )
+    return round(costo, 6)
+
+
+def _leer_campo_usage(usage_obj: Any, key: str) -> Any:
+    if usage_obj is None:
+        return None
+    if isinstance(usage_obj, dict):
+        return usage_obj.get(key)
+    val = getattr(usage_obj, key, None)
+    if val is not None:
+        return val
+    extra = getattr(usage_obj, "model_extra", None)
+    if isinstance(extra, dict) and key in extra:
+        return extra.get(key)
+    if hasattr(usage_obj, "model_dump"):
+        try:
+            dumped = usage_obj.model_dump()
+            if isinstance(dumped, dict):
+                return dumped.get(key)
+        except Exception:
+            pass
+    return None
+
+
+def extraer_usage_openrouter(
+    usage_obj: Any,
+    model: str,
+    *,
+    fallback_prompt_chars: int = 0,
+    fallback_completion_chars: int = 0,
+) -> dict[str, Any]:
+    """Extrae tokens y costo de usage de OpenRouter con fallback seguro a tarifas/caracteres."""
+    def _to_int(val: Any) -> int:
+        try:
+            return max(0, int(val))
+        except Exception:
+            return 0
+
+    def _to_float(val: Any) -> float | None:
+        if val is None:
+            return None
+        try:
+            return max(0.0, float(val))
+        except Exception:
+            return None
+
+    prompt_tokens = _to_int(_leer_campo_usage(usage_obj, "prompt_tokens"))
+    completion_tokens = _to_int(_leer_campo_usage(usage_obj, "completion_tokens"))
+    total_tokens = _to_int(_leer_campo_usage(usage_obj, "total_tokens"))
+    if total_tokens == 0 and (prompt_tokens or completion_tokens):
+        total_tokens = prompt_tokens + completion_tokens
+
+    estimado = False
+    if total_tokens == 0 and (fallback_prompt_chars > 0 or fallback_completion_chars > 0):
+        prompt_tokens = max(1, fallback_prompt_chars // 4) if fallback_prompt_chars > 0 else 0
+        completion_tokens = max(1, fallback_completion_chars // 4) if fallback_completion_chars > 0 else 0
+        total_tokens = prompt_tokens + completion_tokens
+        estimado = True
+
+    cost_raw = _to_float(_leer_campo_usage(usage_obj, "cost"))
+    if cost_raw is None:
+        cost_raw = _to_float(_leer_campo_usage(usage_obj, "total_cost"))
+    if cost_raw is None:
+        cost_usd = calcular_costo_usd(model, prompt_tokens, completion_tokens)
+    else:
+        cost_usd = round(cost_raw, 6)
+
+    return {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens,
+        "cost_usd": cost_usd,
+        "estimado": estimado,
+    }
+
 CATEGORIAS_CONTENIDO = (
     "producto_fisico",
     "servicio",
@@ -409,7 +510,7 @@ def _analizar_video_con_llm(
     meta: dict[str, Any],
     video_b64: str,
     contexto_usuario: str = "",
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], dict[str, Any]]:
     lineas = [
         f"Plataforma: {meta.get('platform') or detectar_plataforma_url(meta.get('url', ''))}",
         f"Cuenta / Creador: @{meta.get('account') or 'desconocido'}",
@@ -459,11 +560,17 @@ def _analizar_video_con_llm(
         ],
     )
     content = (resp.choices[0].message.content or "").strip()
+    usage_info = extraer_usage_openrouter(
+        getattr(resp, "usage", None),
+        MODELO_MULTIMODAL,
+        fallback_prompt_chars=len(SYSTEM_PROMPT_MULTIMODAL) + len(user_text),
+        fallback_completion_chars=len(content),
+    )
     parsed = _limpiar_json(content)
     normalizado = _normalizar_analisis(parsed)
     if not _es_analisis_valido(normalizado):
         raise ValueError("El modelo devolvió un análisis incompleto o vacío.")
-    return normalizado
+    return normalizado, usage_info
 
 
 def analizar_video_individual(url: str, contexto_usuario: str = "") -> dict[str, Any]:
@@ -483,6 +590,7 @@ def analizar_video_individual(url: str, contexto_usuario: str = "") -> dict[str,
             "from_cache": False,
             "error_descarga": True,
             "error_detalle": "URL vacía.",
+            "usage": usage_vacio(),
         }
 
     cache = _cargar_cache()
@@ -494,6 +602,7 @@ def analizar_video_individual(url: str, contexto_usuario: str = "") -> dict[str,
             **_normalizar_analisis(cached),
             "from_cache": True,
             "error_descarga": False,
+            "usage": usage_vacio(),
         }
 
     try:
@@ -506,6 +615,7 @@ def analizar_video_individual(url: str, contexto_usuario: str = "") -> dict[str,
             "from_cache": False,
             "error_descarga": True,
             "error_detalle": str(exc),
+            "usage": usage_vacio(),
         }
 
     caption = str(info.get("description") or info.get("title") or "").strip()
@@ -525,7 +635,7 @@ def analizar_video_individual(url: str, contexto_usuario: str = "") -> dict[str,
 
     try:
         client = get_client()
-        analisis = _analizar_video_con_llm(client, meta, video_b64, contexto_usuario=contexto_usuario)
+        analisis, usage_info = _analizar_video_con_llm(client, meta, video_b64, contexto_usuario=contexto_usuario)
         cache[clean_url] = {
             **analisis,
             "platform": plataforma,
@@ -539,6 +649,7 @@ def analizar_video_individual(url: str, contexto_usuario: str = "") -> dict[str,
             **analisis,
             "from_cache": False,
             "error_descarga": False,
+            "usage": usage_info,
         }
     except Exception as exc:
         print(f"[AnalistaMultimodal][IndividualLLMError] {clean_url}: {type(exc).__name__}: {exc}")
@@ -548,6 +659,7 @@ def analizar_video_individual(url: str, contexto_usuario: str = "") -> dict[str,
             "error_descarga": False,
             "error_analisis": True,
             "error_detalle": str(exc),
+            "usage": usage_vacio(),
         }
 
 
@@ -583,7 +695,13 @@ def analizar_muestra_videos(
         if _es_analisis_valido(cached):
             if progress_callback:
                 progress_callback(idx, total, f"Usando caché ({idx}/{total}): {etiqueta}")
-            entry = {**meta, **_normalizar_analisis(cached), "from_cache": True, "error_descarga": False}
+            entry = {
+                **meta,
+                **_normalizar_analisis(cached),
+                "from_cache": True,
+                "error_descarga": False,
+                "usage": usage_vacio(),
+            }
             resultados.append(entry)
             continue
 
@@ -600,6 +718,7 @@ def analizar_muestra_videos(
                     "from_cache": False,
                     "error_descarga": True,
                     "error_detalle": str(exc),
+                    "usage": usage_vacio(),
                 }
             )
             continue
@@ -608,7 +727,7 @@ def analizar_muestra_videos(
             client = get_client()
 
         try:
-            analisis = _analizar_video_con_llm(client, meta, video_b64)
+            analisis, usage_info = _analizar_video_con_llm(client, meta, video_b64)
             cache[url] = {
                 **analisis,
                 "modelo": MODELO_MULTIMODAL,
@@ -621,6 +740,7 @@ def analizar_muestra_videos(
                     **analisis,
                     "from_cache": False,
                     "error_descarga": False,
+                    "usage": usage_info,
                 }
             )
         except Exception as exc:
@@ -632,6 +752,7 @@ def analizar_muestra_videos(
                     "error_descarga": False,
                     "error_analisis": True,
                     "error_detalle": str(exc),
+                    "usage": usage_vacio(),
                 }
             )
 
