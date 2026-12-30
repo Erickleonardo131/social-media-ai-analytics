@@ -1,0 +1,11 @@
+services:
+  social-media-analytics:
+    build: .
+    container_name: social-media-analytics
+    ports:
+      - "8501:8501"
+    env_file:
+      - .env
+    volumes:
+      - ./datos:/app/datos
+    restart: unless-stopped

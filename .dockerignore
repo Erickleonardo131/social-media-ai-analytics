@@ -1,0 +1,40 @@
+# Control de versiones
+.git/
+.gitignore
+
+# Secretos y entorno local
+.env
+.env.*
+!.env.example
+
+# Entornos virtuales y cachés Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Datos persistentes (se montan por volumen) y salidas generadas
+datos/
+output/
+
+# Artefactos locales de Streamlit (conservar .streamlit/config.toml)
+.streamlit/secrets.toml
+.streamlit/credentials.toml
+.streamlit/machine_id_v4
+
+# Archivos temporales y del SO
+.claude/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+
+# Metadatos de Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
